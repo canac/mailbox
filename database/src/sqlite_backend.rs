@@ -144,35 +144,50 @@ impl SqliteBackend {
 
 impl Backend for SqliteBackend {
     async fn add_messages(&self, messages: Vec<NewMessage>) -> Result<Vec<Message>> {
+        // Must be less than 32,766 (max SQLite bindings) / 3 (bindings per row) = 10,922
+        const INSERT_CHUNK_SIZE: usize = 8192;
+
         if messages.is_empty() {
             // The SQL query will be malformed if there are no messages to add, so bail
             return Ok(vec![]);
         }
 
-        let mut statement = Query::insert();
-        statement.into_table(MessageIden::Table).columns([
-            MessageIden::Mailbox,
-            MessageIden::Content,
-            MessageIden::State,
-        ]);
         // Add the messages in reverse order so that the first message in the batch will appear
         // first when the messages are loaded
-        for message in messages.into_iter().rev() {
-            statement.values(vec![
-                message.mailbox.into(),
-                message.content.into(),
-                message.state.unwrap_or(State::Unread).into(),
-            ])?;
-        }
-        let (sql, values) = statement.returning_all().build_sqlx(SqliteQueryBuilder);
-
-        let mut messages = sqlx::query_as_with::<_, Message, _>(&sql, values)
-            .fetch_all(&self.pool)
+        let mut rows = messages.into_iter().rev().peekable();
+        let mut inserted = Vec::with_capacity(rows.len());
+        let mut tx = self
+            .pool
+            .begin()
             .await
-            .context("Failed to add messages")?;
+            .context("Failed to begin transaction")?;
+        while rows.peek().is_some() {
+            let mut statement = Query::insert();
+            statement.into_table(MessageIden::Table).columns([
+                MessageIden::Mailbox,
+                MessageIden::Content,
+                MessageIden::State,
+            ]);
+            for message in rows.by_ref().take(INSERT_CHUNK_SIZE) {
+                statement.values(vec![
+                    message.mailbox.into(),
+                    message.content.into(),
+                    message.state.unwrap_or(State::Unread).into(),
+                ])?;
+            }
+            let (sql, values) = statement.returning_all().build_sqlx(SqliteQueryBuilder);
+
+            let messages = sqlx::query_as_with::<_, Message, _>(&sql, values)
+                .fetch_all(&mut *tx)
+                .await
+                .context("Failed to add messages")?;
+            inserted.extend(messages);
+        }
+        tx.commit().await.context("Failed to commit transaction")?;
+
         // Reverse the messages back to the order from the input
-        messages.reverse();
-        Ok(messages)
+        inserted.reverse();
+        Ok(inserted)
     }
 
     async fn load_messages(&self, filter: Filter) -> Result<Vec<Message>> {
@@ -323,6 +338,23 @@ mod tests {
         assert_eq!(messages[0].content, "message2");
         assert_eq!(messages.len(), 1);
 
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_add_over_bind_limit() -> Result<()> {
+        let backend = SqliteBackend::new_test().await?;
+        let count = 11_000;
+        let messages = (0..count)
+            .map(|index| make_message("bulk", &format!("msg{index}"), None))
+            .collect::<Result<Vec<_>>>()?;
+        let inserted = backend.add_messages(messages).await?;
+        assert_eq!(inserted.len(), count);
+
+        let loaded = backend.load_messages(Filter::new()).await?;
+        assert_eq!(loaded.len(), count);
+        assert_eq!(loaded.first().unwrap().content, "msg0");
+        assert_eq!(loaded.last().unwrap().content, format!("msg{}", count - 1));
         Ok(())
     }
 
