@@ -661,12 +661,14 @@ fn render_help(frame: &mut Frame) {
     );
 }
 
-// If the message contains a URL, open it in a web browser
+// If the message contains an https URL, open it in a web browser
 fn open_message(message: &Message) {
     let mut finder = LinkFinder::new();
     finder.kinds(&[LinkKind::Url]);
-
-    if let Some(link) = finder.links(&message.content).next() {
+    if let Some(link) = finder
+        .links(&message.content)
+        .find(|link| link.as_str().starts_with("https://"))
+    {
         // Silently ignore errors if the URL couldn't be opened
         let _ = webbrowser::open(link.as_str());
     }
