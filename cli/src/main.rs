@@ -116,10 +116,10 @@ fn states_from_view_message_state(state: ViewMessageState) -> Vec<State> {
 }
 
 async fn run<B: Backend + Send + Sync + 'static>(
+    cli: Cli,
     config: Option<Config>,
     db: Database<B>,
 ) -> Result<()> {
-    let cli = Cli::parse();
     let formatter = create_formatter(&cli);
 
     match cli.command {
@@ -202,10 +202,7 @@ async fn run<B: Backend + Send + Sync + 'static>(
             crate::tui::run(db, mailbox, states_from_view_message_state(state))?;
         }
 
-        Command::Config { subcommand } => match subcommand {
-            ConfigSubcommand::Locate => println!("{}", get_config_path()?.to_string_lossy()),
-            ConfigSubcommand::Edit => edit_config()?,
-        },
+        Command::Config { .. } => unreachable!("config commands are handled in main"),
     }
 
     Ok(())
@@ -215,6 +212,16 @@ async fn run<B: Backend + Send + Sync + 'static>(
 async fn main() -> Result<()> {
     // Fix broken pipe panics
     sigpipe::reset();
+
+    let cli = Cli::parse();
+    // Config subcommands don't need config or a database
+    if let Command::Config { subcommand } = &cli.command {
+        match subcommand {
+            ConfigSubcommand::Locate => println!("{}", get_config_path()?.to_string_lossy()),
+            ConfigSubcommand::Edit => edit_config()?,
+        }
+        return Ok(());
+    }
 
     let config = load_config()?;
     let database = config
@@ -227,12 +234,12 @@ async fn main() -> Result<()> {
             let backend =
                 SqliteBackend::new(project_dirs.data_local_dir().join("mailbox.db")).await?;
             let db = Database::new(backend);
-            run(config, db).await?;
+            run(cli, config, db).await?;
         }
         config::DatabaseProvider::Http { url, token } => {
             let backend = HttpBackend::new(url, token)?;
             let db = Database::new(backend);
-            run(config, db).await?;
+            run(cli, config, db).await?;
         }
     }
 
