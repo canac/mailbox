@@ -5,7 +5,8 @@ use crate::message::{Message, MessageIden, State};
 use crate::new_message::NewMessage;
 use anyhow::{Context, Result};
 use sea_query::{
-    Alias, Asterisk, ColumnDef, Expr, Func, Keyword, Order, Query, SqliteQueryBuilder, Table, Value,
+    Alias, Asterisk, ColumnDef, Expr, Func, Index, Keyword, Order, Query, SqliteQueryBuilder,
+    Table, Value,
 };
 use sea_query_binder::SqlxBinder;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
@@ -125,6 +126,18 @@ impl SqliteBackend {
             .execute(&self.pool)
             .await
             .context("Failed to create database tables")?;
+
+        let sql = Index::create()
+            .if_not_exists()
+            .name("idx_message_state_mailbox")
+            .table(MessageIden::Table)
+            .col(MessageIden::State)
+            .col(MessageIden::Mailbox)
+            .build(SqliteQueryBuilder);
+        query(&sql)
+            .execute(&self.pool)
+            .await
+            .context("Failed to create database indexes")?;
         Ok(())
     }
 }
