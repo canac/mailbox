@@ -404,6 +404,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_load_mailbox_literal() -> Result<()> {
+        let backend = SqliteBackend::new_test().await?;
+        backend
+            .add_messages(vec![
+                make_message("axb", "message", None)?,
+                make_message("axb/child", "message", None)?,
+                make_message("a*[?]", "message", None)?,
+                make_message("a*[?]/child", "message", None)?,
+                make_message("ab[c]/child", "message", None)?,
+                make_message("⭐", "message", None)?,
+                make_message("⭐/child", "message", None)?,
+            ])
+            .await?;
+        assert_eq!(
+            backend
+                .load_messages(Filter::new().with_mailbox("a*[?]".try_into()?))
+                .await?
+                .len(),
+            2
+        );
+        assert_eq!(
+            backend
+                .load_messages(Filter::new().with_mailbox("⭐".try_into()?))
+                .await?
+                .len(),
+            2
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_read() -> Result<()> {
         let backend = get_populated_backend().await?;
         backend

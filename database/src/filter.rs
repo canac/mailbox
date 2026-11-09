@@ -1,5 +1,6 @@
 use crate::mailbox::Mailbox;
 use crate::message::{Id, Message, MessageIden, State};
+use sea_query::extension::sqlite::SqliteExpr;
 use sea_query::{Cond, Condition, Expr};
 use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
@@ -45,6 +46,21 @@ where
             .collect::<Result<Vec<T>, _>>()
     })
     .transpose()
+}
+
+// Escape GLOB metacharacters
+fn escape_glob(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for c in value.chars() {
+        if matches!(c, '*' | '?' | '[') {
+            escaped.push('[');
+            escaped.push(c);
+            escaped.push(']');
+        } else {
+            escaped.push(c);
+        }
+    }
+    escaped
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -112,8 +128,11 @@ impl Filter {
             .add_option(self.ids.map(|ids| Expr::col(MessageIden::Id).is_in(ids)))
             .add_option(self.mailbox.map(|mailbox| {
                 Cond::any()
-                    .add(Expr::col(MessageIden::Mailbox).like(format!("{mailbox}/%")))
-                    .add(Expr::col(MessageIden::Mailbox).eq(mailbox))
+                    .add(Expr::col(MessageIden::Mailbox).eq(mailbox.as_ref()))
+                    .add(
+                        Expr::col(MessageIden::Mailbox)
+                            .glob(format!("{}/*", escape_glob(mailbox.as_ref()))),
+                    )
             }))
             .add_option(
                 self.states
@@ -216,6 +235,24 @@ mod tests {
         assert!(
             !Filter::new()
                 .with_mailbox("parent/child/grandchild".try_into().unwrap())
+                .matches_message(&message)
+        );
+    }
+
+    #[test]
+    fn test_matches_message_mailbox_filter_escaped() {
+        let message = Message {
+            mailbox: "[parent]/*child?".try_into().unwrap(),
+            ..get_message()
+        };
+        assert!(
+            Filter::new()
+                .with_mailbox("[parent]".try_into().unwrap())
+                .matches_message(&message)
+        );
+        assert!(
+            Filter::new()
+                .with_mailbox("[parent]/*child?".try_into().unwrap())
                 .matches_message(&message)
         );
     }

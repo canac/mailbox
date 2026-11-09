@@ -56,6 +56,8 @@ impl TryFrom<&str> for Mailbox {
     }
 }
 
+const MAX_MAILBOX_LENGTH: usize = 256;
+
 impl TryFrom<String> for Mailbox {
     type Error = anyhow::Error;
 
@@ -72,8 +74,11 @@ impl TryFrom<String> for Mailbox {
         if value.contains("//") {
             bail!("mailbox must not contain //");
         }
-        if value.contains('%') {
-            bail!("mailbox must not contain %");
+        if value.chars().any(char::is_control) {
+            bail!("mailbox must not contain control characters");
+        }
+        if value.len() > MAX_MAILBOX_LENGTH {
+            bail!("mailbox must not exceed {MAX_MAILBOX_LENGTH} bytes");
         }
 
         Ok(Self(value))
@@ -131,6 +136,12 @@ mod tests {
         assert!(TryInto::<Mailbox>::try_into("mailbox/").is_err());
         assert!(TryInto::<Mailbox>::try_into("/mailbox").is_err());
         assert!(TryInto::<Mailbox>::try_into("parent//child").is_err());
-        assert!(TryInto::<Mailbox>::try_into("parent/%").is_err());
+        assert!(TryInto::<Mailbox>::try_into("parent/*?[]").is_ok());
+        assert!(TryInto::<Mailbox>::try_into("a b").is_ok());
+        assert!(TryInto::<Mailbox>::try_into("⭐/✅").is_ok());
+        assert!(TryInto::<Mailbox>::try_into("a\x1b[2J").is_err());
+        assert!(TryInto::<Mailbox>::try_into("a\tb").is_err());
+        assert!(TryInto::<Mailbox>::try_into("a".repeat(MAX_MAILBOX_LENGTH)).is_ok());
+        assert!(TryInto::<Mailbox>::try_into("a".repeat(MAX_MAILBOX_LENGTH + 1)).is_err());
     }
 }

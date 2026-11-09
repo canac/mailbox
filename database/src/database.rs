@@ -6,9 +6,24 @@ use crate::new_message::NewMessage;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+const MAX_CONTENT_LENGTH: usize = 64 * 1024;
+
+fn sanitize(text: &str) -> String {
+    text.chars()
+        .filter_map(|c| match c {
+            '\t' | '\n' | '\r' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
+}
+
 fn validate_message(message: &NewMessage) -> Result<()> {
     if message.content.is_empty() {
         bail!("content must not be empty");
+    }
+    if message.content.len() > MAX_CONTENT_LENGTH {
+        bail!("content must not exceed {MAX_CONTENT_LENGTH} bytes");
     }
 
     Ok(())
@@ -32,8 +47,9 @@ impl<B: Backend + Sized> Database<B> {
     }
 
     // Add multiple new messages, returning the new messages
-    pub async fn add_messages(&self, messages: Vec<NewMessage>) -> Result<Vec<Message>> {
-        for message in &messages {
+    pub async fn add_messages(&self, mut messages: Vec<NewMessage>) -> Result<Vec<Message>> {
+        for message in &mut messages {
+            message.content = sanitize(&message.content);
             validate_message(message)?;
         }
 
@@ -68,6 +84,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_sanitize() {
+        assert_eq!(sanitize("foo\x1b[2J\tbar\r\nbaz"), "foo[2J bar  baz");
+        assert_eq!(sanitize("plain ⭐"), "plain ⭐");
+    }
+
+    #[test]
     fn test_validate() {
         assert!(
             validate_message(&NewMessage {
@@ -85,6 +107,24 @@ mod tests {
                 state: None,
             })
             .is_ok()
+        );
+
+        assert!(
+            validate_message(&NewMessage {
+                mailbox: "mailbox".try_into().unwrap(),
+                content: "a".repeat(MAX_CONTENT_LENGTH),
+                state: None,
+            })
+            .is_ok()
+        );
+
+        assert!(
+            validate_message(&NewMessage {
+                mailbox: "mailbox".try_into().unwrap(),
+                content: "a".repeat(MAX_CONTENT_LENGTH + 1),
+                state: None,
+            })
+            .is_err()
         );
     }
 }
