@@ -226,8 +226,7 @@ async fn main() -> Result<()> {
     let config = load_config()?;
     let database = config
         .as_ref()
-        .map(|config| config.database.clone())
-        .unwrap_or_default();
+        .map_or_default(|config| config.database.clone());
     match database {
         config::DatabaseProvider::Sqlite => {
             let project_dirs = get_project_dirs()?;

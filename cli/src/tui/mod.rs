@@ -447,8 +447,7 @@ fn render_mailboxes(frame: &mut Frame, app: &mut App, area: Rect) {
                     "Mailboxes ({}{})",
                     app.mailboxes
                         .get_cursor()
-                        .map(|index| format!("{}/", index + 1))
-                        .unwrap_or_default(),
+                        .map_or_default(|index| format!("{}/", index + 1)),
                     app.mailboxes.get_items().len()
                 )),
         )
@@ -513,8 +512,7 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
                     "Messages ({}{})",
                     app.messages
                         .get_cursor()
-                        .map(|index| format!("{}/", index + 1))
-                        .unwrap_or_default(),
+                        .map_or_default(|index| format!("{}/", index + 1)),
                     app.messages.get_items().len()
                 )),
         )
