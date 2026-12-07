@@ -20,7 +20,7 @@ csv = "1.2.1"
 database = { path = "../database" }
 directories = "6.0.0"
 linkify = "0.10.0"
-ratatui = "0.30.0"
+ratatui = { version = "0.30.0", features = ["unstable-rendered-line-info"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sigpipe = "0.1.3"

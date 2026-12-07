@@ -10,11 +10,7 @@ const MAX_CONTENT_LENGTH: usize = 64 * 1024;
 
 fn sanitize(text: &str) -> String {
     text.chars()
-        .filter_map(|c| match c {
-            '\t' | '\n' | '\r' => Some(' '),
-            c if c.is_control() => None,
-            c => Some(c),
-        })
+        .filter(|&c| matches!(c, '\n' | '\t') || !c.is_control())
         .collect()
 }
 
@@ -85,7 +81,7 @@ mod tests {
 
     #[test]
     fn test_sanitize() {
-        assert_eq!(sanitize("foo\x1b[2J\tbar\r\nbaz"), "foo[2J bar  baz");
+        assert_eq!(sanitize("foo\x1b[2J\tbar\r\nbaz"), "foo[2J\tbar\nbaz");
         assert_eq!(sanitize("plain ⭐"), "plain ⭐");
     }
 

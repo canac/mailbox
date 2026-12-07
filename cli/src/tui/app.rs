@@ -56,6 +56,7 @@ pub struct App {
     pub(crate) active_states: HashSet<State>,
     pub(crate) pending_requests: Arc<AtomicUsize>,
     pub(crate) show_help: bool,
+    pub(crate) preview_scroll: Option<u16>,
     worker_tx: Sender,
     worker_rx: Receiver,
 }
@@ -75,6 +76,7 @@ impl App {
             messages: MultiselectList::new(),
             active_states: initial_states.into_iter().collect(),
             show_help: false,
+            preview_scroll: None,
             worker_tx,
             worker_rx,
             pending_requests,

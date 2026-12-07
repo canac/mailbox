@@ -10,6 +10,7 @@ use self::app::{App, Pane};
 use self::input_event::InputEvent;
 use self::multiselect_list::SelectionMode;
 use self::navigable_list::NavigableList;
+use crate::truncate::{expand_tabs, single_line};
 use anyhow::Result;
 use chrono::Utc;
 use chrono_humanize::HumanTime;
@@ -28,7 +29,10 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
+    widgets::{
+        Block, Borders, Clear, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, Wrap,
+    },
 };
 use std::io;
 use std::sync::atomic::Ordering;
@@ -93,7 +97,9 @@ fn run_app<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
                         return Ok(());
                     }
 
-                    if handle_global_key(&mut app, &input_event)? {
+                    if app.preview_scroll.is_some() && !app.show_help {
+                        updated = handle_preview_key(&mut app, &input_event) || updated;
+                    } else if handle_global_key(&mut app, &input_event)? {
                         // Stop processing so that the active pane doesn't also handle this event
                         updated = true;
                     } else {
@@ -109,12 +115,17 @@ fn run_app<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
                             y: event.row,
                         });
                         updated = true;
-                    } else if event.kind == MouseEventKind::ScrollDown {
-                        updated = handle_pane_key(&mut app, &InputEvent::from_key(KeyCode::Down))?
-                            || updated;
-                    } else if event.kind == MouseEventKind::ScrollUp {
-                        updated = handle_pane_key(&mut app, &InputEvent::from_key(KeyCode::Up))?
-                            || updated;
+                    } else if let Some(key) = match event.kind {
+                        MouseEventKind::ScrollDown => Some(KeyCode::Down),
+                        MouseEventKind::ScrollUp => Some(KeyCode::Up),
+                        _ => None,
+                    } {
+                        let input_event = InputEvent::from_key(key);
+                        updated = if app.preview_scroll.is_some() {
+                            handle_preview_key(&mut app, &input_event)
+                        } else {
+                            handle_pane_key(&mut app, &input_event)?
+                        } || updated;
                     }
                 }
                 Event::Resize(x, y) => {
@@ -174,6 +185,29 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     }
 
     Ok(true)
+}
+
+// Respond to keyboard presses for the message preview
+// Return true if an event was processed
+fn handle_preview_key(app: &mut App, event: &InputEvent) -> bool {
+    let Some(scroll) = app.preview_scroll else {
+        return false;
+    };
+    let step = if event.control { 10 } else { 1 };
+    // render_preview clamps this to the message height
+    app.preview_scroll = match event.key {
+        KeyCode::Esc | KeyCode::Char('p') => None,
+        KeyCode::Char('?') => {
+            app.show_help = true;
+            Some(scroll)
+        }
+        KeyCode::Down | KeyCode::Char('j') => Some(scroll.saturating_add(step)),
+        KeyCode::Up | KeyCode::Char('k') => Some(scroll.saturating_sub(step)),
+        KeyCode::Char('J') => Some(u16::MAX),
+        KeyCode::Char('K') => Some(0),
+        _ => return false,
+    };
+    true
 }
 
 // Respond to keyboard presses for the active pane
@@ -300,9 +334,14 @@ fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         }
         KeyCode::Char('x') if control => app.delete_selected_messages()?,
         KeyCode::Enter => {
-            if let Some(message) = app.messages.get_cursor_item() {
-                open_message(message);
+            if let Some(message) = app.messages.get_cursor_item()
+                && !open_message(message)
+            {
+                app.preview_scroll = Some(0);
             }
+        }
+        KeyCode::Char('p') if app.messages.get_cursor_item().is_some() => {
+            app.preview_scroll = Some(0);
         }
         _ => return Ok(false),
     }
@@ -345,6 +384,9 @@ fn ui(frame: &mut Frame, app: &mut App, layout: &AppLayout) {
     render_messages(frame, app, layout.messages);
     render_status(frame, app, layout.status);
     render_loading(frame, app, layout.loading);
+    if app.preview_scroll.is_some() {
+        render_preview(frame, app);
+    }
     if app.show_help {
         render_help(frame);
     }
@@ -494,7 +536,7 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
             ListItem::new(Line::from(vec![
                 active_marker,
                 state_marker,
-                Span::raw(message.content.clone()),
+                Span::raw(single_line(&message.content)),
                 Span::styled(format!(" @ {timestamp}"), TIMESTAMP_STYLE),
             ]))
         })
@@ -523,6 +565,74 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_stateful_widget(messages_list, area, messages_state);
 }
 
+fn close_hint() -> Line<'static> {
+    Line::styled(" Press Esc to close ", Style::new().fg(Color::DarkGray)).right_aligned()
+}
+
+// Render the full content of the message under the cursor in a scrollable popup
+fn render_preview(frame: &mut Frame, app: &mut App) {
+    const BORDER_STYLE: Style = Style::new().fg(Color::LightGreen);
+    const TIMESTAMP_STYLE: Style = Style::new().fg(Color::Yellow);
+    let Some(message) = app.messages.get_cursor_item() else {
+        app.preview_scroll = None;
+        return;
+    };
+
+    let area = frame.area();
+    let width = (area.width - area.width / 5).max(area.width.min(40));
+    let height = (area.height - area.height / 5).max(area.height.min(10));
+    let popup = Rect {
+        x: (area.width - width) / 2,
+        y: (area.height - height) / 2,
+        width,
+        height,
+    };
+
+    let timestamp = HumanTime::from(
+        message
+            .timestamp
+            .signed_duration_since(Utc::now().naive_utc()),
+    );
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(BORDER_STYLE)
+        .title(format!(" {} ", message.mailbox))
+        .title(Line::styled(format!(" {timestamp} "), TIMESTAMP_STYLE).right_aligned());
+    let inner = block.inner(popup).inner(Margin {
+        horizontal: 1,
+        vertical: 0,
+    });
+
+    let paragraph = Paragraph::new(expand_tabs(&message.content)).wrap(Wrap { trim: false });
+    let line_count = u16::try_from(paragraph.line_count(inner.width)).unwrap_or(u16::MAX);
+    let max_scroll = line_count.saturating_sub(inner.height);
+    let scroll = app.preview_scroll.unwrap_or_default().min(max_scroll);
+    app.preview_scroll = Some(scroll);
+
+    let scrollable = max_scroll > 0 && inner.height > 0;
+    let block = block.title_bottom(close_hint());
+
+    frame.render_widget(Clear, popup);
+    frame.render_widget(block, popup);
+    frame.render_widget(paragraph.scroll((scroll, 0)), inner);
+    if scrollable {
+        let mut state = ScrollbarState::new(usize::from(max_scroll) + 1)
+            .position(usize::from(scroll))
+            .viewport_content_length(usize::from(inner.height));
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None)
+            .track_symbol(Some("│"))
+            .track_style(BORDER_STYLE)
+            .thumb_style(BORDER_STYLE);
+        let track = popup.inner(Margin {
+            horizontal: 0,
+            vertical: 1,
+        });
+        frame.render_stateful_widget(scrollbar, track, &mut state);
+    }
+}
+
 // Build a help column
 fn help_section(title: &str, shortcuts: &[(&str, &str)]) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(
@@ -538,7 +648,7 @@ fn help_section(title: &str, shortcuts: &[(&str, &str)]) -> Vec<Line<'static>> {
 // Render the keyboard shortcuts help popup
 #[allow(clippy::too_many_lines)]
 fn render_help(frame: &mut Frame) {
-    let global_text = help_section(
+    let mut global_text = help_section(
         "Global",
         &[
             ("?", "Show this help"),
@@ -552,6 +662,19 @@ fn render_help(frame: &mut Frame) {
             ("Ctrl+a", "Toggle archived"),
         ],
     );
+    global_text.push(Line::default());
+    global_text.extend(help_section(
+        "Preview",
+        &[
+            ("j/Down", "Scroll down"),
+            ("k/Up", "Scroll up"),
+            ("Ctrl+j", "Down by 10"),
+            ("Ctrl+k", "Up by 10"),
+            ("J", "Bottom"),
+            ("K", "Top"),
+            ("p/Esc", "Close"),
+        ],
+    ));
 
     let mailbox_text = help_section(
         "Mailboxes",
@@ -586,7 +709,8 @@ fn render_help(frame: &mut Frame) {
             ("r", "Mark read"),
             ("a", "Mark archived"),
             ("Ctrl+x", "Delete"),
-            ("Enter", "Open URL"),
+            ("Enter", "Open URL/preview"),
+            ("p", "Preview"),
             ("Esc", "Remove cursor"),
         ],
     );
@@ -600,7 +724,7 @@ fn render_help(frame: &mut Frame) {
     )
     .unwrap_or(u16::MAX);
     let width = col_width * 3 + 4; // 3 columns + separators + border
-    let height = col_height + 3; // +2 border, +1 footer
+    let height = col_height + 2; // +2 border
     let area = frame.area();
     let popup = Rect {
         x: area.width.saturating_sub(width) / 2,
@@ -613,7 +737,8 @@ fn render_help(frame: &mut Frame) {
     let outer_block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::new().fg(Color::LightGreen))
-        .title("Keyboard Shortcuts");
+        .title("Keyboard Shortcuts")
+        .title_bottom(close_hint());
     let inner = outer_block.inner(popup);
     frame.render_widget(outer_block, popup);
 
@@ -626,10 +751,7 @@ fn render_help(frame: &mut Frame) {
             Constraint::Length(1),
             Constraint::Length(col_width),
         ])
-        .split(Rect {
-            height: inner.height.saturating_sub(1),
-            ..inner
-        });
+        .split(inner);
 
     let col_margin = Margin {
         horizontal: 1,
@@ -643,31 +765,20 @@ fn render_help(frame: &mut Frame) {
     frame.render_widget(Paragraph::new(mailbox_text), columns[2].inner(col_margin));
     frame.render_widget(separator, columns[3]);
     frame.render_widget(Paragraph::new(message_text), columns[4].inner(col_margin));
-
-    let footer = Rect {
-        x: inner.x,
-        y: inner.y + inner.height.saturating_sub(1),
-        width: inner.width,
-        height: 1,
-    };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![Span::styled(
-            "Press Esc to close",
-            Style::new().fg(Color::DarkGray),
-        )])),
-        footer,
-    );
 }
 
 // If the message contains an https URL, open it in a web browser
-fn open_message(message: &Message) {
+// Returns whether the message contained a URL
+fn open_message(message: &Message) -> bool {
     let mut finder = LinkFinder::new();
     finder.kinds(&[LinkKind::Url]);
-    if let Some(link) = finder
+    let Some(link) = finder
         .links(&message.content)
         .find(|link| link.as_str().starts_with("https://"))
-    {
-        // Silently ignore errors if the URL couldn't be opened
-        let _ = webbrowser::open(link.as_str());
-    }
+    else {
+        return false;
+    };
+    // Silently ignore errors if the URL couldn't be opened
+    let _ = webbrowser::open(link.as_str());
+    true
 }

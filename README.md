@@ -166,7 +166,8 @@ The following keyboard commands allow navigating and performing operations on th
 - `r`: mark the selected messages or the message under the cursor as read
 - `a`: mark the selected messages or the message under the cursor as archived
 - `Ctrl+x`: delete the selected messages or the message under the cursor
-- `Enter`: open the URL in the message under the cursor in a web browser
+- `Enter`: open the URL in the message under the cursor in a web browser or the preview popup if it has no URL
+- `p`: open the full message content in a popup
 
 ### Command line arguments
 

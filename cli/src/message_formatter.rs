@@ -1,6 +1,6 @@
 use crate::cli::TimestampFormat;
 use crate::message_components::MessageComponents;
-use crate::truncate::TruncatedLine;
+use crate::truncate::{TruncatedLine, single_line};
 use anyhow::{Result, anyhow};
 use chrono::{Local, TimeZone, Utc};
 use chrono_humanize::HumanTime;
@@ -132,7 +132,7 @@ impl MessageFormatter {
         let max_columns = self.max_columns.unwrap_or(usize::MAX);
         let components = MessageComponents {
             state: message.state,
-            content: message.content.clone(),
+            content: single_line(&message.content),
             mailbox: message.mailbox.clone().into(),
             time: time.ok_or_else(|| anyhow!("Could not determine timestamp"))?,
             appendix: appendix.unwrap_or_default(),
@@ -343,6 +343,16 @@ mod tests {
         assert_eq!(
             formatter.format_messages(&messages).unwrap().as_str(),
             "* foo [a] @ 2022-01-01 00:00:00 UTC\n"
+        );
+    }
+
+    #[test]
+    fn test_format_multiline() {
+        let messages = vec![make_message("a", "foo\nbar\tbaz", 0)];
+        let formatter = make_formatter();
+        assert_eq!(
+            formatter.format_messages(&messages).unwrap().as_str(),
+            "* foo bar baz [a] @ 2022-01-01 00:00:00 UTC\n"
         );
     }
 

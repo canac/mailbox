@@ -125,6 +125,37 @@ pub fn truncate_string(input: &str, width: usize) -> (String, usize) {
     )
 }
 
+const TAB_WIDTH: usize = 8;
+
+// Collapse line breaks and tabs into spaces so that content fits on one line
+pub fn single_line(input: &str) -> String {
+    input.replace(['\n', '\t'], " ")
+}
+
+// Manually expand tabs because ratatui drops control characters like tabs
+pub fn expand_tabs(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut column = 0;
+    for char in input.chars() {
+        match char {
+            '\t' => {
+                let spaces = TAB_WIDTH - column % TAB_WIDTH;
+                output.extend(std::iter::repeat_n(' ', spaces));
+                column += spaces;
+            }
+            '\n' => {
+                output.push(char);
+                column = 0;
+            }
+            _ => {
+                output.push(char);
+                column += char.width().unwrap_or(0);
+            }
+        }
+    }
+    output
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,5 +266,19 @@ mod tests {
             truncate_string(message, 20),
             (String::from("⭐a⭐b⭐c⭐"), 11)
         );
+    }
+
+    #[test]
+    fn test_single_line() {
+        assert_eq!(single_line("a\nb\tc"), "a b c");
+    }
+
+    #[test]
+    fn test_expand_tabs() {
+        assert_eq!(expand_tabs("\tx"), "        x");
+        assert_eq!(expand_tabs("ab\tx"), "ab      x");
+        assert_eq!(expand_tabs("abcdefgh\tx"), "abcdefgh        x");
+        assert_eq!(expand_tabs("ab\tx\n\ty"), "ab      x\n        y");
+        assert_eq!(expand_tabs("⭐\tx"), "⭐      x");
     }
 }
