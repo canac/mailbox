@@ -1,10 +1,10 @@
 use crate::cli::TimestampFormat;
+use crate::database::{Message, State};
 use crate::message_components::MessageComponents;
 use crate::truncate::{TruncatedLine, single_line};
 use anyhow::{Result, anyhow};
 use chrono::{Local, TimeZone, Utc};
 use chrono_humanize::HumanTime;
-use database::{Message, State};
 use std::{collections::HashMap, sync::Once};
 
 enum Word {
@@ -14,7 +14,7 @@ enum Word {
 
 struct Mailbox<'messages> {
     /// The name of the mailbox
-    name: &'messages database::Mailbox,
+    name: &'messages crate::database::Mailbox,
 
     /// The messages in the mailbox, sorted in the order they will be displayed
     /// Will never be empty
@@ -30,7 +30,7 @@ struct Mailbox<'messages> {
 impl<'messages> Mailbox<'messages> {
     /// Create a new mailbox containing the provided messages
     /// Will panic if messages is an empty vector
-    fn new(name: &'messages database::Mailbox, messages: Vec<&'messages Message>) -> Self {
+    fn new(name: &'messages crate::database::Mailbox, messages: Vec<&'messages Message>) -> Self {
         let mut messages = messages;
 
         // Sort the messages with newest ones first, then alphabetically by mailbox name
@@ -177,7 +177,7 @@ impl MessageFormatter {
     /// Format multiple messages into a string. There will be a newline at the end.
     pub fn format_messages(&self, messages: &[Message]) -> Result<String> {
         // Group the messages by mailbox
-        let mut mailboxes: HashMap<&database::Mailbox, Vec<&Message>> = HashMap::new();
+        let mut mailboxes: HashMap<&crate::database::Mailbox, Vec<&Message>> = HashMap::new();
         for message in messages {
             let key = &message.mailbox;
             if let Some(value) = mailboxes.get_mut(key) {

@@ -1,8 +1,8 @@
 use crate::cli::ImportMessageFormat;
 use crate::config::Config;
+use crate::database::{Database, Message, NewMessage};
 use anyhow::{Context, Result};
 use csv::ReaderBuilder;
-use database::{Backend, Database, Message, NewMessage};
 
 /// Import messages from stdin lines
 pub fn read_messages_stdin<Stdin>(stdin: Stdin, format: ImportMessageFormat) -> Vec<NewMessage>
@@ -56,28 +56,22 @@ where
 }
 
 /// Add multiple messages to the database
-pub async fn import_messages<B: Backend>(
-    db: &Database<B>,
-    config: Option<&Config>,
+pub fn import_messages(
+    db: &Database,
+    config: &Config,
     new_messages: Vec<NewMessage>,
 ) -> Result<Vec<Message>> {
-    let messages = db
-        .add_messages(
-            new_messages
-                .into_iter()
-                .filter_map(|message| match config.as_ref() {
-                    Some(config) => config.apply_override(message),
-                    None => Some(message),
-                })
-                .collect(),
-        )
-        .await?;
-    Ok(messages)
+    db.add_messages(
+        new_messages
+            .into_iter()
+            .filter_map(|message| config.apply_override(message))
+            .collect(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use database::State;
+    use crate::database::State;
 
     use super::*;
 
@@ -86,11 +80,11 @@ mod tests {
         let stdin = "";
         assert_eq!(
             read_messages_stdin(stdin.as_bytes(), ImportMessageFormat::Tsv),
-            [] as [database::NewMessage; 0]
+            [] as [crate::database::NewMessage; 0]
         );
         assert_eq!(
             read_messages_stdin(stdin.as_bytes(), ImportMessageFormat::Json),
-            [] as [database::NewMessage; 0]
+            [] as [crate::database::NewMessage; 0]
         );
     }
 

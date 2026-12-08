@@ -3,24 +3,25 @@ use super::input_event::InputEvent;
 use super::mailbox_picker::MailboxPicker;
 use super::multiselect_list::SelectionMode;
 use super::navigable_list::NavigableList;
+use super::render::layout;
+use crate::database::{Message, State};
 use anyhow::Result;
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use database::{Message, State};
 use linkify::{LinkFinder, LinkKind};
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 use tui_input::backend::crossterm::EventHandler;
 use tui_input::{Input, InputRequest};
 
 pub enum KeyOutcome {
     Quit,
-    Handled(bool),
+    Continue,
 }
 
 /// Route a key press to whatever has focus
 pub fn handle_key(app: &mut App, key: KeyEvent) -> Result<KeyOutcome> {
-    let handled = match app.focus {
+    match app.focus {
         Focus::Picker(_) => handle_picker_key(app, key)?,
         Focus::Search(_) => handle_search_key(app, key)?,
         Focus::Preview { .. } | Focus::Panes | Focus::Help => {
@@ -29,42 +30,38 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> Result<KeyOutcome> {
                 return Ok(KeyOutcome::Quit);
             }
             if matches!(app.focus, Focus::Preview { .. }) {
-                handle_preview_key(app, &event)
-            } else {
-                handle_global_key(app, &event)? || handle_pane_key(app, &event)?
+                handle_preview_key(app, &event);
+            } else if !handle_global_key(app, &event)? {
+                handle_pane_key(app, &event)?;
             }
         }
-    };
-    Ok(KeyOutcome::Handled(handled))
+    }
+    Ok(KeyOutcome::Continue)
 }
 
-/// Respond to mouse clicks and scrolling
-/// Return true if an event was processed
-pub fn handle_mouse(
-    app: &mut App,
-    event: MouseEvent,
-    click_position: &mut Option<Position>,
-) -> Result<bool> {
+/// Respond to mouse clicks and scrolling in a terminal of the given size
+pub fn handle_mouse(app: &mut App, event: MouseEvent, area: Rect) -> Result<()> {
     if event.kind == MouseEventKind::Down(MouseButton::Left) {
         // Changing panes under an open input could move the mailbox cursor behind it
         if app.focus.is_input() {
-            return Ok(false);
+            return Ok(());
         }
-        // Save the click position to activate the clicked pane during rendering because we only know the
-        // pane areas during rendering
-        *click_position = Some(Position {
-            x: event.column,
-            y: event.row,
-        });
-        return Ok(true);
+        let position = Position::new(event.column, event.row);
+        let layout = layout(area);
+        if layout.mailboxes.contains(position) {
+            app.activate_pane(Pane::Mailboxes);
+        } else if layout.messages.contains(position) {
+            app.activate_pane(Pane::Messages);
+        }
+        return Ok(());
     }
     let key = match event.kind {
         MouseEventKind::ScrollDown => KeyCode::Down,
         MouseEventKind::ScrollUp => KeyCode::Up,
-        _ => return Ok(false),
+        _ => return Ok(()),
     };
     let input_event = InputEvent::from_key(key);
-    Ok(match &mut app.focus {
+    match &mut app.focus {
         Focus::Picker(picker) => {
             let mailboxes = app.mailboxes.get_items();
             if key == KeyCode::Down {
@@ -72,11 +69,11 @@ pub fn handle_mouse(
             } else {
                 picker.previous(mailboxes);
             }
-            true
         }
         Focus::Preview { .. } => handle_preview_key(app, &input_event),
         Focus::Panes | Focus::Help | Focus::Search(_) => handle_pane_key(app, &input_event)?,
-    })
+    }
+    Ok(())
 }
 
 /// Pass a key to a text input and return whether its value changed
@@ -97,7 +94,7 @@ fn handle_input_key(input: &mut Input, mut key: KeyEvent) -> bool {
 }
 
 /// Respond to keyboard presses for all panes
-/// Return true if an event was processed
+/// Return true if the key was handled, so the active pane should not receive it
 fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     let control = event.control;
     match event.key {
@@ -112,10 +109,7 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
                 Pane::Mailboxes
             });
         }
-        KeyCode::Char('R') => {
-            app.update_mailboxes()?;
-            app.update_messages()?;
-        }
+        KeyCode::Char('R') => app.reload()?,
         KeyCode::Char('u') if control => app.toggle_active_state(State::Unread)?,
         KeyCode::Char('r') if control => app.toggle_active_state(State::Read)?,
         KeyCode::Char('a') if control => app.toggle_active_state(State::Archived)?,
@@ -126,10 +120,9 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
 }
 
 /// Respond to keyboard presses while the mailbox picker is open
-/// Return true if an event was processed
-fn handle_picker_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+fn handle_picker_key(app: &mut App, key: KeyEvent) -> Result<()> {
     let Focus::Picker(picker) = &mut app.focus else {
-        return Ok(false);
+        return Ok(());
     };
     let mailboxes = app.mailboxes.get_items();
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -151,38 +144,36 @@ fn handle_picker_key(app: &mut App, key: KeyEvent) -> Result<bool> {
             }
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Respond to keyboard presses while the message search input is open
-/// Return true if an event was processed
-fn handle_search_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+fn handle_search_key(app: &mut App, key: KeyEvent) -> Result<()> {
     let Focus::Search(search) = &mut app.focus else {
-        return Ok(false);
+        return Ok(());
     };
     match key.code {
         KeyCode::Esc => {
             app.message_search = search.previous.take();
             app.focus = Focus::Panes;
-            app.update_messages()?;
+            app.reload_messages()?;
         }
         KeyCode::Enter => app.focus = Focus::Panes,
         _ => {
             if handle_input_key(&mut search.input, key) {
                 let text = search.input.value();
                 app.message_search = (!text.is_empty()).then(|| text.to_owned());
-                app.update_messages()?;
+                app.reload_messages()?;
             }
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Respond to keyboard presses for the message preview
-/// Return true if an event was processed
-fn handle_preview_key(app: &mut App, event: &InputEvent) -> bool {
+fn handle_preview_key(app: &mut App, event: &InputEvent) {
     let Focus::Preview { scroll } = &mut app.focus else {
-        return false;
+        return;
     };
     let step = if event.control { 10 } else { 1 };
     // render_preview clamps this to the message height
@@ -193,23 +184,20 @@ fn handle_preview_key(app: &mut App, event: &InputEvent) -> bool {
         KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(step),
         KeyCode::Char('J') => *scroll = u16::MAX,
         KeyCode::Char('K') => *scroll = 0,
-        _ => return false,
+        _ => {}
     }
-    true
 }
 
 /// Respond to keyboard presses for the active pane
-/// Return true if an event was processed
-fn handle_pane_key(app: &mut App, event: &InputEvent) -> Result<bool> {
-    Ok(match app.active_pane {
-        Pane::Mailboxes => handle_mailbox_key(app, event)?,
-        Pane::Messages => handle_message_key(app, event)?,
-    })
+fn handle_pane_key(app: &mut App, event: &InputEvent) -> Result<()> {
+    match app.active_pane {
+        Pane::Mailboxes => handle_mailbox_key(app, event),
+        Pane::Messages => handle_message_key(app, event),
+    }
 }
 
 /// Respond to keyboard presses for the mailbox pane
-/// Return true if an event was processed
-fn handle_mailbox_key(app: &mut App, event: &InputEvent) -> Result<bool> {
+fn handle_mailbox_key(app: &mut App, event: &InputEvent) -> Result<()> {
     let control = event.control;
     let old_active_mailbox = app
         .mailboxes
@@ -238,57 +226,40 @@ fn handle_mailbox_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         }
         KeyCode::Char('/') => {
             app.focus = Focus::Picker(MailboxPicker::new(old_active_mailbox));
-            return Ok(true);
+            return Ok(());
         }
         KeyCode::Char('a') => {
             if let Some(active_mailbox) = old_active_mailbox {
                 app.set_mailbox_message_state(active_mailbox, State::Archived)?;
             }
-            return Ok(true);
+            return Ok(());
         }
         KeyCode::Char('r') => {
             if let Some(active_mailbox) = old_active_mailbox {
                 app.set_mailbox_message_state(active_mailbox, State::Read)?;
             }
-            return Ok(true);
+            return Ok(());
         }
         KeyCode::Char('u') => {
             if let Some(active_mailbox) = old_active_mailbox {
                 app.set_mailbox_message_state(active_mailbox, State::Unread)?;
             }
-            return Ok(true);
+            return Ok(());
         }
-        _ => return Ok(false),
+        _ => return Ok(()),
     }
 
     let active_mailbox = app.mailboxes.get_cursor_item().map(|item| &item.mailbox);
-    if active_mailbox == old_active_mailbox.as_ref() {
-        return Ok(true);
+    if active_mailbox != old_active_mailbox.as_ref() {
+        // Reload the mailboxes too, in case messages were added since the last load
+        app.reload()?;
     }
 
-    if let Some(active_mailbox) = active_mailbox {
-        // If the new active mailbox is a descendant of the old one or if there wasn't an old active mailbox, the
-        // messages list can be optimistically updated by filtering against the new active mailbox instead of needing
-        // to refresh the whole list
-        let local_update = old_active_mailbox
-            .is_none_or(|old_active_mailbox| old_active_mailbox.is_ancestor_of(active_mailbox));
-
-        if local_update {
-            // Optimistically update the messages list
-            app.filter_messages();
-            return Ok(true);
-        }
-    }
-
-    // Update the mailboxes in case updating the messages list loads new messages that change the mailbox counts
-    app.update_mailboxes()?;
-    app.update_messages()?;
-
-    Ok(true)
+    Ok(())
 }
 
 /// Respond to keyboard presses for the messages pane
-fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
+fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<()> {
     let control = event.control;
     match event.key {
         KeyCode::Char('s') if control => app.messages.set_selection_mode(
@@ -324,7 +295,6 @@ fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         KeyCode::Char('a') if !control => {
             app.set_selected_message_states(State::Archived)?;
         }
-        KeyCode::Char('x') if control => app.delete_selected_messages()?,
         KeyCode::Enter => {
             if let Some(message) = app.messages.get_cursor_item()
                 && !open_message(message)
@@ -341,10 +311,10 @@ fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
                 previous: app.message_search.clone(),
             });
         }
-        _ => return Ok(false),
+        _ => {}
     }
 
-    Ok(true)
+    Ok(())
 }
 
 /// If the message contains an https URL, open it in a web browser

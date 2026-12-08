@@ -2,10 +2,10 @@ use super::app::{self, App, Focus, Pane};
 use super::mailbox_picker::MailboxPicker;
 use super::multiselect_list::SelectionMode;
 use super::navigable_list::NavigableList;
+use crate::database::State;
 use crate::truncate::{expand_tabs, single_line};
 use chrono::Utc;
 use chrono_humanize::HumanTime;
-use database::State;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Margin, Position, Rect},
@@ -16,24 +16,21 @@ use ratatui::{
         ScrollbarOrientation, ScrollbarState, Wrap,
     },
 };
-use std::sync::atomic::Ordering;
 use tui_input::Input;
 
 pub struct AppLayout {
     pub mailboxes: Rect,
     pub messages: Rect,
     status: Rect,
-    loading: Rect,
 }
 
 /// Calculate the positions of each of the areas in the frame
-pub fn layout(frame: &Frame) -> AppLayout {
+pub fn layout(area: Rect) -> AppLayout {
     // Create the content and footer chunks
-    let frame_size = frame.area();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Fill(1), Constraint::Length(1)].as_ref())
-        .split(frame_size);
+        .split(area);
 
     // Create the mailbox and message chunks
     let content_chunks = Layout::default()
@@ -41,26 +38,19 @@ pub fn layout(frame: &Frame) -> AppLayout {
         .constraints([Constraint::Percentage(25), Constraint::Percentage(75)].as_ref())
         .split(chunks[0]);
 
-    // Create the status and loading chunks
-    let footer_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Fill(1), Constraint::Length(10)].as_ref())
-        .split(chunks[1]);
-
     AppLayout {
         mailboxes: content_chunks[0],
         messages: content_chunks[1],
-        status: footer_chunks[0],
-        loading: footer_chunks[1],
+        status: chunks[1],
     }
 }
 
-/// Render the frame into the pre-calulated layout
-pub fn ui(frame: &mut Frame, app: &mut App, layout: &AppLayout) {
+/// Render the app into the frame
+pub fn ui(frame: &mut Frame, app: &mut App) {
+    let layout = layout(frame.area());
     render_mailboxes(frame, app, layout.mailboxes);
     render_messages(frame, app, layout.messages);
     render_status(frame, app, layout.status);
-    render_loading(frame, app, layout.loading);
     match app.focus {
         Focus::Preview { .. } => render_preview(frame, app),
         Focus::Help => render_help(frame),
@@ -112,20 +102,6 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
         ),
     ]);
     frame.render_widget(status, area);
-}
-
-/// Render the loading section of the footer UI
-fn render_loading(frame: &mut Frame, app: &App, area: Rect) {
-    const LOADING_STYLE: Style = Style::new().fg(Color::LightBlue);
-    let loading = Line::from(vec![Span::styled(
-        if app.pending_requests.load(Ordering::Relaxed) > 0 {
-            "Loading..."
-        } else {
-            ""
-        },
-        LOADING_STYLE,
-    )]);
-    frame.render_widget(loading, area);
 }
 
 /// Render the mailboxes section of the UI
@@ -494,7 +470,6 @@ fn render_help(frame: &mut Frame) {
             ("u", "Mark unread"),
             ("r", "Mark read"),
             ("a", "Mark archived"),
-            ("Ctrl+x", "Delete"),
             ("Enter", "Open URL/preview"),
             ("p", "Preview"),
             ("/", "Search content"),

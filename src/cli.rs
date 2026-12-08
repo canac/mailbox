@@ -1,5 +1,5 @@
+use crate::database::Mailbox;
 use clap::{Parser, ValueEnum};
-use database::Mailbox;
 
 #[derive(Clone, ValueEnum)]
 pub enum AddMessageState {
@@ -98,17 +98,6 @@ pub enum Command {
         mailbox: Option<Mailbox>,
 
         /// Only archive messages containing particular text
-        #[clap(long)]
-        search: Option<String>,
-    },
-
-    /// Permanently clear archived messages
-    Clear {
-        /// Only clear archived messages in a particular mailbox
-        #[clap(short = 'm', long)]
-        mailbox: Option<Mailbox>,
-
-        /// Only clear messages containing particular text
         #[clap(long)]
         search: Option<String>,
     },

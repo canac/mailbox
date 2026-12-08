@@ -6,7 +6,7 @@ use tui_input::Input;
 pub struct MailboxPicker {
     pub input: Input,
     /// Stored by name so it survives mailbox list refreshes
-    cursor: Option<database::Mailbox>,
+    cursor: Option<crate::database::Mailbox>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -20,7 +20,7 @@ pub struct PickerRow {
 }
 
 impl MailboxPicker {
-    pub fn new(cursor: Option<database::Mailbox>) -> Self {
+    pub fn new(cursor: Option<crate::database::Mailbox>) -> Self {
         Self {
             input: Input::default(),
             cursor,
@@ -125,8 +125,8 @@ fn find_match(path: &str, query: &str) -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::MailboxInfo;
     use crate::tui::app::App;
-    use database::MailboxInfo;
     use tui_input::Input;
 
     fn list(extra: &[(&str, usize)]) -> Vec<Mailbox> {

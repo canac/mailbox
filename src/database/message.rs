@@ -1,11 +1,11 @@
-use crate::Mailbox;
+use super::Mailbox;
 use anyhow::anyhow;
 use sea_query::{Value, enum_def};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
     Unread,
@@ -67,14 +67,12 @@ impl From<State> for Value {
 
 pub type Id = u32;
 
-#[derive(Clone, Deserialize, Serialize, sqlx::FromRow)]
+#[derive(Clone)]
 #[enum_def]
 pub struct Message {
     pub id: Id,
     pub timestamp: chrono::NaiveDateTime,
-    #[sqlx(try_from = "String")]
     pub mailbox: Mailbox,
     pub content: String,
-    #[sqlx(try_from = "u32")]
     pub state: State,
 }

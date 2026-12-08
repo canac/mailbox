@@ -1,10 +1,10 @@
 use anyhow::bail;
 use sea_query::Value;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
-#[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Mailbox(String);
 
 impl Mailbox {

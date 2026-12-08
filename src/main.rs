@@ -5,10 +5,11 @@
     clippy::nursery
 )]
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
-#![allow(clippy::future_not_send, clippy::missing_const_for_fn)]
+#![allow(clippy::missing_const_for_fn, clippy::missing_errors_doc)]
 
 mod cli;
 mod config;
+mod database;
 mod import;
 mod message_components;
 mod message_formatter;
@@ -17,11 +18,11 @@ mod tui;
 
 use crate::cli::{AddMessageState, Cli, Command, TimestampFormat};
 use crate::config::Config;
+use crate::database::{Database, Filter, NewMessage, State};
 use crate::import::read_messages_stdin;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use cli::{ConfigSubcommand, ViewMessageState};
-use database::{Backend, Database, Filter, HttpBackend, NewMessage, SqliteBackend, State};
 use directories::ProjectDirs;
 use import::import_messages;
 use message_formatter::MessageFormatter;
@@ -44,8 +45,9 @@ fn get_config_path() -> Result<PathBuf> {
 }
 
 /// Load the configuration file
-fn load_config() -> Result<Option<Config>> {
-    Config::load(&get_config_path()?)
+fn load_config() -> Result<Config> {
+    let path = get_config_path()?;
+    Ok(Config::load(&path)?.unwrap_or_default())
 }
 
 /// Open the configuration file in $EDITOR
@@ -115,11 +117,7 @@ fn states_from_view_message_state(state: ViewMessageState) -> Vec<State> {
     }
 }
 
-async fn run<B: Backend + Send + Sync + 'static>(
-    cli: Cli,
-    config: Option<Config>,
-    db: Database<B>,
-) -> Result<()> {
+fn run(cli: Cli, config: &Config, db: Database) -> Result<()> {
     let formatter = create_formatter(&cli);
 
     match cli.command {
@@ -138,17 +136,13 @@ async fn run<B: Backend + Send + Sync + 'static>(
                 content,
                 state: Some(cli_state),
             }];
-            let messages = import_messages(&db, config.as_ref(), raw_messages).await?;
+            let messages = import_messages(&db, config, raw_messages)?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
         Command::Import { format } => {
-            let messages = import_messages(
-                &db,
-                config.as_ref(),
-                read_messages_stdin(stdin().lock(), format),
-            )
-            .await?;
+            let messages =
+                import_messages(&db, config, read_messages_stdin(stdin().lock(), format))?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
@@ -158,52 +152,34 @@ async fn run<B: Backend + Send + Sync + 'static>(
             state,
             ..
         } => {
-            let messages = db
-                .load_messages(
-                    Filter::new()
-                        .with_mailbox_option(mailbox)
-                        .with_search_option(search)
-                        .with_states(states_from_view_message_state(state)),
-                )
-                .await?;
+            let messages = db.load_messages(
+                Filter::new()
+                    .with_mailbox_option(mailbox)
+                    .with_search_option(search)
+                    .with_states(states_from_view_message_state(state)),
+            )?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
         Command::Read { mailbox, search } => {
-            let messages = db
-                .change_state(
-                    Filter::new()
-                        .with_mailbox_option(mailbox)
-                        .with_search_option(search)
-                        .with_states(vec![State::Unread]),
-                    State::Read,
-                )
-                .await?;
+            let messages = db.change_state(
+                Filter::new()
+                    .with_mailbox_option(mailbox)
+                    .with_search_option(search)
+                    .with_states(vec![State::Unread]),
+                State::Read,
+            )?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
         Command::Archive { mailbox, search } => {
-            let messages = db
-                .change_state(
-                    Filter::new()
-                        .with_mailbox_option(mailbox)
-                        .with_search_option(search)
-                        .with_states(vec![State::Unread, State::Read]),
-                    State::Archived,
-                )
-                .await?;
-            print!("{}", formatter.format_messages(&messages)?);
-        }
-
-        Command::Clear { mailbox, search } => {
-            let messages = db
-                .delete_messages(
-                    Filter::new()
-                        .with_mailbox_option(mailbox)
-                        .with_search_option(search)
-                        .with_states(vec![State::Archived]),
-                )
-                .await?;
+            let messages = db.change_state(
+                Filter::new()
+                    .with_mailbox_option(mailbox)
+                    .with_search_option(search)
+                    .with_states(vec![State::Unread, State::Read]),
+                State::Archived,
+            )?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
@@ -221,8 +197,7 @@ async fn run<B: Backend + Send + Sync + 'static>(
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     // Fix broken pipe panics
     sigpipe::reset();
 
@@ -237,23 +212,8 @@ async fn main() -> Result<()> {
     }
 
     let config = load_config()?;
-    let database = config
-        .as_ref()
-        .map_or_default(|config| config.database.clone());
-    match database {
-        config::DatabaseProvider::Sqlite => {
-            let project_dirs = get_project_dirs()?;
-            let backend =
-                SqliteBackend::new(project_dirs.data_local_dir().join("mailbox.db")).await?;
-            let db = Database::new(backend);
-            run(cli, config, db).await?;
-        }
-        config::DatabaseProvider::Http { url, token } => {
-            let backend = HttpBackend::new(url, token)?;
-            let db = Database::new(backend);
-            run(cli, config, db).await?;
-        }
-    }
-
-    Ok(())
+    let project_dirs = get_project_dirs()?;
+    let db = Database::open(&project_dirs.data_local_dir().join("mailbox.db"))?;
+    db.delete_expired(config.archive_retention_days())?;
+    run(cli, &config, db)
 }

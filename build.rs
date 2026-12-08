@@ -1,9 +1,18 @@
 #[path = "src/cli.rs"]
 mod cli;
 
+#[path = "src/database/mailbox.rs"]
+mod mailbox;
+
+mod database {
+    pub use super::mailbox::Mailbox;
+}
+
 use clap::CommandFactory;
 use cli::Cli;
-use std::{fs, io::Result, path::PathBuf};
+use std::fs::create_dir_all;
+use std::io::Result;
+use std::path::PathBuf;
 
 fn main() -> Result<()> {
     // Don't rebuild when the generated completions change
@@ -22,9 +31,9 @@ fn generate_completions() -> Result<()> {
 
     let cmd = &mut Cli::command();
     let bin_name = String::from(cmd.get_name());
-    let out_dir = &PathBuf::from("../contrib/completions");
+    let out_dir = &PathBuf::from("contrib/completions");
 
-    fs::create_dir_all(out_dir)?;
+    create_dir_all(out_dir)?;
     generate_to(Bash, cmd, &bin_name, out_dir)?;
     generate_to(Elvish, cmd, &bin_name, out_dir)?;
     generate_to(Fish, cmd, &bin_name, out_dir)?;
@@ -35,7 +44,7 @@ fn generate_completions() -> Result<()> {
 }
 
 fn generate_manpage() -> Result<()> {
-    let out_dir = &PathBuf::from("../man/man1");
-    fs::create_dir_all(out_dir)?;
+    let out_dir = &PathBuf::from("man/man1");
+    create_dir_all(out_dir)?;
     clap_mangen::generate_to(Cli::command(), out_dir)
 }

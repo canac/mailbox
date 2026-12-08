@@ -1,5 +1,5 @@
+use crate::database::State;
 use crate::truncate::truncate_string;
-use database::State;
 use std::cmp::max;
 use unicode_width::UnicodeWidthStr;
 

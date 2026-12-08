@@ -1,11 +1,6 @@
 # mailbox
 
-`mailbox` is a message manager for output from local and remote scripts. To illustrate, when you run a backup script directly in your terminal you can see the output and status code immediately in stdout/stderr. However, if you run that script daily on a schedule via cron, you need another way to see whether it succeeded and get other feedback. You could write the output to a log file but then you need to repeatedly check it for updates and keep track of which log messages are new. That is where `mailbox` comes in. You can configure the backup script to add a mailbox message about how many files were backed or whether the command failed. You can then asynchronously review these messages at your convenience as they arrive. `mailbox` also lets you organize messages into mailboxes and keep track of which messages have been read already. You can even integrate `mailbox` with your shell prompt to be quickly notified in your terminal of any new, unread messages.
-
-`mailbox` can be used with either a local database or a remote database.
-
-1. **Local database**: `mailbox` can store its messages in a local SQLite database. Local commands and scripts can add messages through a CLI interface. You can then use that CLI to review and manipulate messages. This approach is the most performant when all messages are created and viewed on the same machine.
-2. **Remote database**: `mailbox` can also communicate with the REST interface provided by a [`mailbox-server`](./server) running on a remote machine. `mailbox-server` stores its messages in a SQLite database on the machine it runs on. Commands and scripts can add messages through the `mailbox` CLI or directly by using the REST API documented [here](./server/README.md). You can use the `mailbox` CLI to review and manipulate messages.
+`mailbox` is a message manager for output from scripts. To illustrate, when you run a backup script directly in your terminal you can see the output and status code immediately in stdout/stderr. However, if you run that script daily on a schedule via cron, you need another way to see whether it succeeded and get other feedback. You could write the output to a log file but then you need to repeatedly check it for updates and keep track of which log messages are new. That is where `mailbox` comes in. You can configure the backup script to add a mailbox message about how many files were backed or whether the command failed. You can then asynchronously review these messages at your convenience as they arrive. `mailbox` also lets you organize messages into mailboxes and keep track of which messages have been read already. You can even integrate `mailbox` with your shell prompt to be quickly notified in your terminal of any new, unread messages.
 
 ## Installation
 
@@ -77,7 +72,7 @@ The possible values for state are:
 - `unarchived` (only unread and read messages)
 - `all` (all messages, regardless of state)
 
-Messages can also be filtered by their mailbox with the `--mailbox` flag. `view`, `read`, `archive`, and `clear` all accept the `--mailbox` flag. When messages are categorized into sub mailboxes separated by a `/` (`first-script/errors`, for example), the `--mailbox` filter include the parent mailbox and any sub mailboxes.
+Messages can also be filtered by their mailbox with the `--mailbox` flag. `view`, `read`, and `archive` all accept the `--mailbox` flag. When messages are categorized into sub mailboxes separated by a `/` (`first-script/errors`, for example), the `--mailbox` filter include the parent mailbox and any sub mailboxes.
 
 ```sh
 $ mailbox add first-script "Hello, world!"
@@ -102,28 +97,16 @@ $ mailbox view --mailbox=second-script/errors
 * Whoops! [second-script/errors] @ now
 ```
 
-Messages can also be filtered by their content with the `--search` flag. It only includes messages whose content contains the text, ignoring case for A to Z. `view`, `read`, `archive`, `clear`, and `tui` all accept the `--search` flag.
+Messages can also be filtered by their content with the `--search` flag. It only includes messages whose content contains the text, ignoring case for A to Z. `view`, `read`, `archive`, and `tui` all accept the `--search` flag.
 
 ```sh
 $ mailbox view --search "whoops"
 * Whoops! [second-script/errors] @ now
 ```
 
-## Clearing messages
-
-The final stage of a message's lifecycle is being deleted. `mailbox clear` permanently clears all archived messages.
-
-```sh
-$ mailbox clear
-- Hello, world! [my-script] @ now
-
-$ mailbox view --state=all
-
-```
-
 ## Typical workflow
 
-A typical workflow when using mailbox is to first check for any new messages by running `mailbox view`. Then, if there aren't any messages that you want to continue to be reminded about, run `mailbox read`. Alternatively, when you don't want to see any of those messages again, run `mailbox archive`. Periodically, optionally run `mailbox clear` to prevent archived messages from building up.
+A typical workflow when using mailbox is to first check for any new messages by running `mailbox view`. Then, if there aren't any messages that you want to continue to be reminded about, run `mailbox read`. Alternatively, when you don't want to see any of those messages again, run `mailbox archive`. Archived messages are eventually deleted automatically (see [Archive retention](#archive-retention)).
 
 ## TUI
 
@@ -175,7 +158,6 @@ The following keyboard commands allow navigating and performing operations on th
 - `u`: mark the selected messages or the message under the cursor as unread
 - `r`: mark the selected messages or the message under the cursor as read
 - `a`: mark the selected messages or the message under the cursor as archived
-- `Ctrl+x`: delete the selected messages or the message under the cursor
 - `Enter`: open the URL in the message under the cursor in a web browser or the preview popup if it has no URL
 - `p`: open the full message content in a popup
 - `/`: search message content
@@ -208,21 +190,6 @@ format = "${custom.mailbox}$all"
 [custom.mailbox]
 # Count the number of unread messages, and display the count if there are any
 command = 'export count=$(mailbox view | wc -l) && test $count -gt 0 && echo $count'
-when = true
-format = '[($output )](bold yellow)'
-shell = ['bash', '--noprofile', '--norc']
-```
-
-If you are using a remote database, you might want to cache the output of `mailbox view` to keep updating the prompt quick. You can use a tool like [`bkt`](https://github.com/dimo414/bkt) to achieve that.
-
-```toml
-# Put the mailbox notifications before all other modules
-format = "${custom.mailbox}$all"
-
-[custom.mailbox]
-# Count the number of unread messages, and display the count if there are any
-# Keep cached results for one day and update the message count in the background every minute
-command = 'export count=$(bkt --ttl=1d --stale=1m -- mailbox view | wc -l) && test $count -gt 0 && echo $count'
 when = true
 format = '[($output )](bold yellow)'
 shell = ['bash', '--noprofile', '--norc']
@@ -278,24 +245,13 @@ $ mailbox add my-script/error/network "Couldn't connect to the internet" --state
 
 You can also run `mailbox config locate` to print the OS-dependent path of the configuration file.
 
-## Using a remote database
+## Archive retention
 
-By default, messages are stored in a local SQLite database. To use a remote database instead, first start [`mailbox-server`](./server/README.md) on the machine that you want to host the database. It will use a local SQLite database and expose a REST API over HTTP to interact with the mailbox.
-
-```sh
-$ mailbox-server --expose --token=0a1b2c3de4f5 # token can be any string
-```
-
-Then on the client machine, add the following to your configuration file:
+Archived messages are automatically deleted 90 days after they were archived so that the database doesn't grow forever. Change how long they are kept by setting `archiveRetentionDays` to a number of days in the configuration file.
 
 ```toml
-[database]
-provider = 'http'
-url = 'http://10.0.0.10:8080' # replace with the IP address and port of the mailbox server
-token = '0a1b2c3de4f5' # optional, replace with with the API token passed to `mailbox-server --token=xxx`
+archiveRetentionDays = 30
 ```
-
-This repository contains a reference implementation of the HTTP server written in Rust. However, `mailbox` can connect to any provider over HTTP as long as it fulfills the API contract documented here [`mailbox-server`](./server/README.md#rest-api). Alternative HTTP servers can be written in other languages and even use a different other than SQLite.
 
 ## Mass importing messages
 

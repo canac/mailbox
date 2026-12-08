@@ -1,5 +1,5 @@
+use crate::database::{Mailbox, NewMessage, State};
 use anyhow::{Context, Result};
-use database::{Mailbox, NewMessage, State};
 use serde::Deserialize;
 use std::{collections::HashMap, io::ErrorKind, path::PathBuf};
 
@@ -12,26 +12,16 @@ pub enum Override {
     Ignored,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields, rename_all = "lowercase", tag = "provider")]
-pub enum DatabaseProvider {
-    #[default]
-    Sqlite,
-    Http {
-        url: String,
-        token: Option<String>,
-    },
-}
-
 #[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
     #[serde(default)]
     overrides: HashMap<String, Override>,
 
-    #[serde(default)]
-    pub database: DatabaseProvider,
+    archive_retention_days: Option<u32>,
 }
+
+const DEFAULT_ARCHIVE_RETENTION_DAYS: u32 = 90;
 
 impl Config {
     /// Load the configuration file from the provided path
@@ -68,6 +58,12 @@ impl Config {
         };
         Some(NewMessage { state, ..message })
     }
+
+    /// Return how many days archived messages are kept before being deleted
+    pub fn archive_retention_days(&self) -> u32 {
+        self.archive_retention_days
+            .unwrap_or(DEFAULT_ARCHIVE_RETENTION_DAYS)
+    }
 }
 
 #[cfg(test)]
@@ -92,45 +88,15 @@ mod tests {
     }
 
     #[test]
-    fn test_load_provider_sqlite() {
+    fn test_archive_retention_days() -> Result<()> {
+        assert_eq!(Config::default().archive_retention_days(), 90);
+        assert_eq!(load_config("")?.archive_retention_days(), 90);
         assert_eq!(
-            load_config("[database]\nprovider = 'sqlite'\n")
-                .unwrap()
-                .database,
-            DatabaseProvider::Sqlite
+            load_config("archiveRetentionDays = 7")?.archive_retention_days(),
+            7
         );
-    }
-
-    #[test]
-    fn test_load_provider_http() {
-        assert!(load_config("[database]\nprovider = 'http'\n").is_err());
-
-        assert_eq!(
-            load_config("[database]\nprovider = 'http'\nurl = 'http://localhost:8080'\n")
-                .unwrap()
-                .database,
-            DatabaseProvider::Http {
-                url: String::from("http://localhost:8080"),
-                token: None
-            }
-        );
-
-        assert_eq!(
-            load_config(
-                "[database]\nprovider = 'http'\nurl = 'http://localhost:8080'\ntoken = 'foo'"
-            )
-            .unwrap()
-            .database,
-            DatabaseProvider::Http {
-                url: String::from("http://localhost:8080"),
-                token: Some(String::from("foo"))
-            }
-        );
-    }
-
-    #[test]
-    fn test_load_provider_unknown() {
-        assert!(load_config("[database]\nprovider = 'foo'\n").is_err());
+        assert!(load_config("archiveRetentionDays = -1").is_err());
+        Ok(())
     }
 
     #[test]
