@@ -71,7 +71,7 @@ pub type Id = u32;
 #[enum_def]
 pub struct Message {
     pub id: Id,
-    pub timestamp: chrono::NaiveDateTime,
+    pub timestamp: jiff::Timestamp,
     pub mailbox: Mailbox,
     pub content: String,
     pub state: State,

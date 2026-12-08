@@ -10,6 +10,7 @@
 mod cli;
 mod config;
 mod database;
+mod humanize;
 mod import;
 mod message_components;
 mod message_formatter;
@@ -137,13 +138,13 @@ fn run(cli: Cli, config: &Config, db: Database) -> Result<()> {
                 state: Some(cli_state),
             }];
             let messages = import_messages(&db, config, raw_messages)?;
-            print!("{}", formatter.format_messages(&messages)?);
+            print!("{}", formatter.format_messages(&messages));
         }
 
         Command::Import { format } => {
             let messages =
                 import_messages(&db, config, read_messages_stdin(stdin().lock(), format))?;
-            print!("{}", formatter.format_messages(&messages)?);
+            print!("{}", formatter.format_messages(&messages));
         }
 
         Command::View {
@@ -158,7 +159,7 @@ fn run(cli: Cli, config: &Config, db: Database) -> Result<()> {
                     .with_search_option(search)
                     .with_states(states_from_view_message_state(state)),
             )?;
-            print!("{}", formatter.format_messages(&messages)?);
+            print!("{}", formatter.format_messages(&messages));
         }
 
         Command::Read { mailbox, search } => {
@@ -169,7 +170,7 @@ fn run(cli: Cli, config: &Config, db: Database) -> Result<()> {
                     .with_states(vec![State::Unread]),
                 State::Read,
             )?;
-            print!("{}", formatter.format_messages(&messages)?);
+            print!("{}", formatter.format_messages(&messages));
         }
 
         Command::Archive { mailbox, search } => {
@@ -180,7 +181,7 @@ fn run(cli: Cli, config: &Config, db: Database) -> Result<()> {
                     .with_states(vec![State::Unread, State::Read]),
                 State::Archived,
             )?;
-            print!("{}", formatter.format_messages(&messages)?);
+            print!("{}", formatter.format_messages(&messages));
         }
 
         Command::Tui {

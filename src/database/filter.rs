@@ -1,7 +1,7 @@
 use super::mailbox::Mailbox;
 use super::message::{Id, MessageIden, State};
 use sea_query::extension::sqlite::SqliteExpr;
-use sea_query::{Cond, Condition, Expr};
+use sea_query::{Cond, Condition, Expr, ExprTrait};
 
 /// Escape GLOB metacharacters
 fn escape_glob(value: &str) -> String {

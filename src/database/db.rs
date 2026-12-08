@@ -3,10 +3,12 @@ use super::mailbox::Mailbox;
 use super::message::{Message, MessageIden, State};
 use super::new_message::NewMessage;
 use anyhow::{Context, Result, bail};
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Row};
 use sea_query::{
-    Alias, Asterisk, ColumnDef, Expr, Func, Index, IntoIden, Keyword, Order, Query, SimpleExpr,
+    Alias, Asterisk, ColumnDef, Expr, ExprTrait, Func, Index, IntoIden, Keyword, Order, Query,
     SqliteQueryBuilder, Table, Value,
 };
 use sea_query_rusqlite::{RusqliteBinder, RusqliteValues};
@@ -236,22 +238,18 @@ impl Database {
 }
 
 /// The `archived_at` value for a new message in `state`
-fn inserted_archived_at(state: State) -> SimpleExpr {
+fn inserted_archived_at(state: State) -> Expr {
     if state == State::Archived {
-        Expr::current_timestamp().into()
+        Expr::current_timestamp()
     } else {
         Keyword::Null.into()
     }
 }
 
 /// The `archived_at` value for an existing message moving into `state`
-fn updated_archived_at(state: State) -> SimpleExpr {
+fn updated_archived_at(state: State) -> Expr {
     if state == State::Archived {
-        Func::coalesce([
-            Expr::col(archived_at_column()).into(),
-            Expr::current_timestamp().into(),
-        ])
-        .into()
+        Func::coalesce([Expr::col(archived_at_column()), Expr::current_timestamp()]).into()
     } else {
         Keyword::Null.into()
     }
@@ -272,9 +270,13 @@ fn message_from_row(row: &Row) -> rusqlite::Result<Message> {
     };
     let mailbox: String = row.get("mailbox")?;
     let state: u32 = row.get("state")?;
+    let timestamp: DateTime = row.get("timestamp")?;
     Ok(Message {
         id: row.get("id")?,
-        timestamp: row.get("timestamp")?,
+        timestamp: timestamp
+            .to_zoned(TimeZone::UTC)
+            .map_err(|err| conversion_error(1, Type::Text, err.into()))?
+            .timestamp(),
         mailbox: mailbox
             .try_into()
             .map_err(|err| conversion_error(2, Type::Text, err))?,

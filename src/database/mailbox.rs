@@ -93,7 +93,7 @@ impl From<Mailbox> for String {
 
 impl From<Mailbox> for Value {
     fn from(value: Mailbox) -> Self {
-        Self::String(Some(Box::new(value.0)))
+        Self::String(Some(value.0))
     }
 }
 

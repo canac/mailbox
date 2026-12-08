@@ -3,9 +3,8 @@ use super::mailbox_picker::MailboxPicker;
 use super::multiselect_list::SelectionMode;
 use super::navigable_list::NavigableList;
 use crate::database::State;
+use crate::humanize::humanize;
 use crate::truncate::{expand_tabs, single_line};
-use chrono::Utc;
-use chrono_humanize::HumanTime;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Margin, Position, Rect},
@@ -260,12 +259,7 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
                 State::Read => Span::raw("  "),
                 State::Archived => Span::raw("- "),
             };
-            let timestamp = HumanTime::from(
-                message
-                    .timestamp
-                    .signed_duration_since(Utc::now().naive_utc()),
-            )
-            .to_string();
+            let timestamp = humanize(message.timestamp);
             ListItem::new(Line::from(vec![
                 active_marker,
                 state_marker,
@@ -353,11 +347,7 @@ fn render_preview(frame: &mut Frame, app: &mut App) {
         (area.width - area.width / 5).max(area.width.min(40)),
         (area.height - area.height / 5).max(area.height.min(10)),
     );
-    let timestamp = HumanTime::from(
-        message
-            .timestamp
-            .signed_duration_since(Utc::now().naive_utc()),
-    );
+    let timestamp = humanize(message.timestamp);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(BORDER_STYLE)

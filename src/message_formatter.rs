@@ -1,10 +1,9 @@
 use crate::cli::TimestampFormat;
 use crate::database::{Message, State};
+use crate::humanize::humanize;
 use crate::message_components::MessageComponents;
 use crate::truncate::{TruncatedLine, single_line};
-use anyhow::{Result, anyhow};
-use chrono::{Local, TimeZone, Utc};
-use chrono_humanize::HumanTime;
+use jiff::tz::TimeZone;
 use std::{collections::HashMap, sync::Once};
 
 enum Word {
@@ -34,14 +33,12 @@ impl<'messages> Mailbox<'messages> {
         let mut messages = messages;
 
         // Sort the messages with newest ones first, then alphabetically by mailbox name
-        messages
-            .sort_by_key(|message| (-message.timestamp.and_utc().timestamp(), &message.mailbox));
+        messages.sort_by_key(|message| (-message.timestamp.as_second(), &message.mailbox));
         let timestamp = messages
             .first()
             .expect("messages must not be empty")
             .timestamp
-            .and_utc()
-            .timestamp();
+            .as_second();
 
         Mailbox {
             name,
@@ -100,7 +97,7 @@ impl MessageFormatter {
     }
 
     /// Format a single message into a string. There will not be a newline at the end.
-    pub fn format_message(&self, message: &Message, appendix: Option<String>) -> Result<String> {
+    pub fn format_message(&self, message: &Message, appendix: Option<String>) -> String {
         use colored::Colorize;
 
         static INIT: Once = Once::new();
@@ -111,22 +108,16 @@ impl MessageFormatter {
 
         // Display the time differently based on the requested format
         let time = match self.timestamp_format {
-            TimestampFormat::Relative => Some(
-                HumanTime::from(
-                    message
-                        .timestamp
-                        .signed_duration_since(Utc::now().naive_utc()),
-                )
+            TimestampFormat::Relative => humanize(message.timestamp),
+            TimestampFormat::Local => message
+                .timestamp
+                .to_zoned(TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S %:z")
                 .to_string(),
-            ),
-            TimestampFormat::Local => Local
-                .timestamp_opt(message.timestamp.and_utc().timestamp(), 0)
-                .single()
-                .map(|time| time.to_string()),
-            TimestampFormat::Utc => Utc
-                .timestamp_opt(message.timestamp.and_utc().timestamp(), 0)
-                .single()
-                .map(|time| time.to_string()),
+            TimestampFormat::Utc => message
+                .timestamp
+                .strftime("%Y-%m-%d %H:%M:%S UTC")
+                .to_string(),
         };
 
         let max_columns = self.max_columns.unwrap_or(usize::MAX);
@@ -134,7 +125,7 @@ impl MessageFormatter {
             state: message.state,
             content: single_line(&message.content),
             mailbox: message.mailbox.clone().into(),
-            time: time.ok_or_else(|| anyhow!("Could not determine timestamp"))?,
+            time,
             appendix: appendix.unwrap_or_default(),
         }
         .truncate(max_columns);
@@ -171,11 +162,11 @@ impl MessageFormatter {
             },
         );
         line.append(components.appendix, None);
-        Ok(line.to_string())
+        line.to_string()
     }
 
     /// Format multiple messages into a string. There will be a newline at the end.
-    pub fn format_messages(&self, messages: &[Message]) -> Result<String> {
+    pub fn format_messages(&self, messages: &[Message]) -> String {
         // Group the messages by mailbox
         let mut mailboxes: HashMap<&crate::database::Mailbox, Vec<&Message>> = HashMap::new();
         for message in messages {
@@ -246,7 +237,7 @@ impl MessageFormatter {
         };
 
         // For each mailbox, display the allocated number of messages
-        Ok(mailboxes
+        mailboxes
             .iter()
             .take(displayed_mailbox_count)
             .flat_map(|mailbox| {
@@ -269,11 +260,11 @@ impl MessageFormatter {
                             } else {
                                 None
                             };
-                        Ok(self.format_message(message, hidden_messages_hint)? + "\n")
+                        self.format_message(message, hidden_messages_hint) + "\n"
                     })
             })
-            .collect::<Result<String>>()?
-            + &hidden_mailboxes_message.unwrap_or_default())
+            .collect::<String>()
+            + &hidden_mailboxes_message.unwrap_or_default()
     }
 
     /// Pluralize a word if count is not 1
@@ -314,15 +305,13 @@ impl MessageFormatter {
 mod tests {
     use super::*;
 
-    use chrono::DateTime;
+    use jiff::Timestamp;
 
     /// Helper for creating a new message
     fn make_message(mailbox: &str, content: &str, timestamp_offset: i64) -> Message {
         Message {
             id: 1,
-            timestamp: DateTime::from_timestamp(1_640_995_200 + timestamp_offset, 0)
-                .unwrap()
-                .naive_utc(),
+            timestamp: Timestamp::from_second(1_640_995_200 + timestamp_offset).unwrap(),
             mailbox: mailbox.try_into().unwrap(),
             content: content.into(),
             state: State::Unread,
@@ -341,7 +330,7 @@ mod tests {
         let messages = vec![make_message("a", "foo", 0)];
         let formatter = make_formatter();
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* foo [a] @ 2022-01-01 00:00:00 UTC\n"
         );
     }
@@ -351,7 +340,7 @@ mod tests {
         let messages = vec![make_message("a", "foo\nbar\tbaz", 0)];
         let formatter = make_formatter();
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* foo bar baz [a] @ 2022-01-01 00:00:00 UTC\n"
         );
     }
@@ -360,7 +349,7 @@ mod tests {
     fn test_empty() {
         let messages = vec![];
         let formatter = make_formatter();
-        assert_eq!(formatter.format_messages(&messages).unwrap().as_str(), "");
+        assert_eq!(formatter.format_messages(&messages).as_str(), "");
     }
 
     #[test]
@@ -376,7 +365,7 @@ mod tests {
         ];
         let formatter = make_formatter();
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* b [foo] @ 2022-01-01 00:00:02 UTC
 * e [foo] @ 2022-01-01 00:00:01 UTC
 * g [foo] @ 2022-01-01 00:00:01 UTC
@@ -400,7 +389,6 @@ mod tests {
                     ),
                     Some(String::from(" appendix"))
                 )
-                .unwrap()
                 .as_str(),
             "* Lorem ipsum dolo… [foo] @ 2022-01-01 00:00:00 UTC appendix"
         );
@@ -419,7 +407,6 @@ mod tests {
                     ),
                     Some(String::from(" appendix"))
                 )
-                .unwrap()
                 .as_str(),
             "* a [really-really-real…] @ 2022-01-01 00:00:00 UTC appendix"
         );
@@ -438,7 +425,6 @@ mod tests {
                     ),
                     Some(String::from(" appendix"))
                 )
-                .unwrap()
                 .as_str(),
             "* Lorem ips… [really-re…] @ 2022-01-01 00:00:00 UTC appendix"
         );
@@ -453,7 +439,7 @@ mod tests {
                     "really-really-really-really-really-really-really-really-long",
                     "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
                     0
-                ), Some(String::from("appendix"))).unwrap()
+                ), Some(String::from("appendix")))
                 .as_str(),
             "* Lor… [rea…] @ 202…"
         );
@@ -465,7 +451,6 @@ mod tests {
         assert_eq!(
             formatter
                 .format_message(&make_message("⭐⭐⭐", "⭐⭐⭐", 0), None)
-                .unwrap()
                 .as_str(),
             "* ⭐⭐⭐ [⭐⭐⭐] @ 2022-01-01 00:00:00 UTC"
         );
@@ -484,7 +469,7 @@ mod tests {
         ];
         let formatter = make_formatter().with_max_lines(Some(4));
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* foo [b] @ 2022-01-01 00:00:02 UTC
 * foo [e] @ 2022-01-01 00:00:01 UTC
 * foo [g] @ 2022-01-01 00:00:01 UTC
@@ -505,7 +490,7 @@ mod tests {
         ];
         let formatter = make_formatter().with_max_lines(Some(4));
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* b [foo] @ 2022-01-01 00:00:02 UTC
 * e [foo] @ 2022-01-01 00:00:01 UTC
 * g [foo] @ 2022-01-01 00:00:01 UTC
@@ -533,7 +518,7 @@ mod tests {
         ];
         let formatter = make_formatter().with_max_lines(Some(4));
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* b [foo] @ 2022-01-01 00:00:02 UTC (+6 older messages)
 * a [bar1] @ 2022-01-01 00:00:00 UTC
 * b [bar2] @ 2022-01-01 00:00:00 UTC
@@ -554,7 +539,7 @@ mod tests {
         ];
         let formatter = make_formatter().with_max_lines(Some(4));
         assert_eq!(
-            formatter.format_messages(&messages).unwrap().as_str(),
+            formatter.format_messages(&messages).as_str(),
             "* b [foo] @ 2022-01-01 00:00:02 UTC
 * a [foo] @ 2022-01-01 00:00:00 UTC (+2 older messages)
 * e [bar] @ 2022-01-01 00:00:01 UTC
