@@ -65,6 +65,8 @@ All API endpoints support filtering the messages that will be interacted with vi
 - `states`: comma-separated list of message states (`unread`, `read`, or `archived`)
   - `?states=read` matches all read messages
   - `?states=unread,archived` matches all unread or archived messages
+- `search`: text to look for in message content
+  - `?search=hello%2C%20world` matches all messages whose content contains `hello, world`, ignoring case for A to Z, like `Hello, world!`
 
 Filters can also be combined. For example, `?mailbox=other-script&states=read,archived` matches read or archived messages in the `other-script` mailbox.
 

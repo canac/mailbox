@@ -256,6 +256,18 @@ mod tests {
     }
 
     #[actix_web::test]
+    async fn test_filter_search() {
+        let app = App::new().configure(make_config_factory().await.unwrap());
+        let service = init_service(app).await;
+
+        let req = TestRequest::get()
+            .uri("/messages?search=foo%2C%20bar%26baz%3D1")
+            .to_request();
+        let res = call_service(&service, req).await;
+        assert!(res.status().is_success());
+    }
+
+    #[actix_web::test]
     async fn test_filter_states() {
         let app = App::new().configure(make_config_factory().await.unwrap());
         let service = init_service(app).await;

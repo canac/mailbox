@@ -67,6 +67,10 @@ pub enum Command {
         #[clap(short = 'm', long)]
         mailbox: Option<Mailbox>,
 
+        /// Only view messages containing particular text
+        #[clap(long)]
+        search: Option<String>,
+
         /// Only view messages in a particular state
         #[clap(value_enum, short = 's', long, default_value = "unread")]
         state: ViewMessageState,
@@ -81,6 +85,10 @@ pub enum Command {
         /// Only read messages in a particular mailbox
         #[clap(short = 'm', long)]
         mailbox: Option<Mailbox>,
+
+        /// Only read messages containing particular text
+        #[clap(long)]
+        search: Option<String>,
     },
 
     /// Archive all read and unread messages
@@ -88,6 +96,10 @@ pub enum Command {
         /// Only archive messages in a particular mailbox
         #[clap(short = 'm', long)]
         mailbox: Option<Mailbox>,
+
+        /// Only archive messages containing particular text
+        #[clap(long)]
+        search: Option<String>,
     },
 
     /// Permanently clear archived messages
@@ -95,6 +107,10 @@ pub enum Command {
         /// Only clear archived messages in a particular mailbox
         #[clap(short = 'm', long)]
         mailbox: Option<Mailbox>,
+
+        /// Only clear messages containing particular text
+        #[clap(long)]
+        search: Option<String>,
     },
 
     /// Open an interactive terminal UI to interact with messages
@@ -102,6 +118,10 @@ pub enum Command {
         /// Set the initial mailbox filter to a particular mailbox
         #[clap(short = 'm', long)]
         mailbox: Option<Mailbox>,
+
+        /// Set the initial message search to particular text
+        #[clap(long)]
+        search: Option<String>,
 
         /// Set the initial message state filter to particular states
         #[clap(value_enum, short = 's', long, default_value = "unread")]

@@ -569,4 +569,61 @@ mod tests {
         );
         Ok(())
     }
+
+    #[tokio::test]
+    async fn test_load_with_search() -> Result<()> {
+        let backend = get_populated_backend().await?;
+        let messages = backend
+            .load_messages(Filter::new().with_search(String::from("read")))
+            .await?;
+        assert_eq!(messages.len(), 5);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_load_with_search_case() -> Result<()> {
+        let backend = SqliteBackend::new_test().await?;
+        backend
+            .add_messages(vec![
+                make_message("mailbox", "Message1", None)?,
+                make_message("mailbox", "messagé2", None)?,
+            ])
+            .await?;
+        let load = |s: &str| backend.load_messages(Filter::new().with_search(s.to_owned()));
+        assert_eq!(load("message1").await?.len(), 1);
+        assert_eq!(load("MESSAGE1").await?.len(), 1);
+        assert_eq!(load("messagé").await?.len(), 1);
+        assert_eq!(load("MESSAGÉ").await?.len(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_load_with_search_literal_wildcards() -> Result<()> {
+        let backend = SqliteBackend::new_test().await?;
+        backend
+            .add_messages(vec![
+                make_message("mailbox", "message%1", None)?,
+                make_message("mailbox", "message01", None)?,
+                make_message("mailbox", "message_2", None)?,
+                make_message("mailbox", "messagex2", None)?,
+                make_message("mailbox", "message*3", None)?,
+            ])
+            .await?;
+        let load = |s: &str| backend.load_messages(Filter::new().with_search(s.to_owned()));
+        assert_eq!(load("e%1").await?.len(), 1);
+        assert_eq!(load("e_2").await?.len(), 1);
+        assert_eq!(load("*").await?.len(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_load_mailboxes_with_search() -> Result<()> {
+        let backend = get_populated_backend().await?;
+        let mailboxes = backend
+            .load_mailboxes(Filter::new().with_search(String::from("archive")))
+            .await?;
+        assert_eq!(mailboxes.len(), 1);
+        assert_eq!(mailboxes[0].name.as_ref(), "archived");
+        Ok(())
+    }
 }

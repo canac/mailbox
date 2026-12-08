@@ -1,13 +1,15 @@
 mod app;
 mod input_event;
+mod mailbox_picker;
 mod monotonic_counter;
 mod multiselect_list;
 mod navigable_list;
 mod tree_list;
 mod worker;
 
-use self::app::{App, Pane};
+use self::app::{App, Pane, SearchEdit};
 use self::input_event::InputEvent;
+use self::mailbox_picker::MailboxPicker;
 use self::multiselect_list::SelectionMode;
 use self::navigable_list::NavigableList;
 use crate::truncate::{expand_tabs, single_line};
@@ -16,7 +18,8 @@ use chrono::Utc;
 use chrono_humanize::HumanTime;
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseButton, MouseEventKind,
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
+        MouseButton, MouseEvent, MouseEventKind,
     },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -30,13 +33,15 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, Borders, Clear, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState, Wrap,
+        Block, Borders, Clear, List, ListItem, ListState, Paragraph, Scrollbar,
+        ScrollbarOrientation, ScrollbarState, Wrap,
     },
 };
 use std::io;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use tui_input::backend::crossterm::EventHandler;
+use tui_input::{Input, InputRequest};
 
 struct AppLayout {
     mailboxes: Rect,
@@ -49,6 +54,7 @@ pub fn run<B: Backend + Send + Sync + 'static>(
     db: Database<B>,
     initial_mailbox: Option<Mailbox>,
     initial_states: Vec<State>,
+    initial_search: Option<String>,
 ) -> Result<()> {
     // Setup terminal
     enable_raw_mode()?;
@@ -60,7 +66,7 @@ pub fn run<B: Backend + Send + Sync + 'static>(
 
     // Create app and run it
     let tick_rate = Duration::from_millis(16);
-    let app = App::new(db, initial_mailbox, initial_states)?;
+    let app = App::new(db, initial_mailbox, initial_states, initial_search)?;
     let res = run_app(&mut terminal, app, tick_rate);
 
     // Restore terminal
@@ -91,42 +97,12 @@ fn run_app<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
         })? {
             first_event = false;
             match event::read()? {
-                Event::Key(key) => {
-                    let input_event = InputEvent::from_event(key);
-                    if input_event.key == KeyCode::Char('q') {
-                        return Ok(());
-                    }
-
-                    if app.preview_scroll.is_some() && !app.show_help {
-                        updated = handle_preview_key(&mut app, &input_event) || updated;
-                    } else if handle_global_key(&mut app, &input_event)? {
-                        // Stop processing so that the active pane doesn't also handle this event
-                        updated = true;
-                    } else {
-                        updated = handle_pane_key(&mut app, &input_event)? || updated;
-                    }
-                }
+                Event::Key(key) => match handle_key(&mut app, key)? {
+                    KeyOutcome::Quit => return Ok(()),
+                    KeyOutcome::Handled(handled) => updated = handled || updated,
+                },
                 Event::Mouse(event) => {
-                    if event.kind == MouseEventKind::Down(MouseButton::Left) {
-                        // Save the click position to activate the clicked pane during rendering because we only know the
-                        // pane areas during rendering
-                        click_position = Some(Position {
-                            x: event.column,
-                            y: event.row,
-                        });
-                        updated = true;
-                    } else if let Some(key) = match event.kind {
-                        MouseEventKind::ScrollDown => Some(KeyCode::Down),
-                        MouseEventKind::ScrollUp => Some(KeyCode::Up),
-                        _ => None,
-                    } {
-                        let input_event = InputEvent::from_key(key);
-                        updated = if app.preview_scroll.is_some() {
-                            handle_preview_key(&mut app, &input_event)
-                        } else {
-                            handle_pane_key(&mut app, &input_event)?
-                        } || updated;
-                    }
+                    updated = handle_mouse(&mut app, event, &mut click_position)? || updated;
                 }
                 Event::Resize(x, y) => {
                     let current_size = Some((x, y));
@@ -141,7 +117,8 @@ fn run_app<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
         if updated {
             terminal.draw(|frame| {
                 let layout = layout(frame);
-                if let Some(click_position) = click_position {
+                let input_open = app.mailbox_picker.is_some() || app.search_input.is_some();
+                if let Some(click_position) = click_position.filter(|_| !input_open) {
                     // Activate the clicked pane if any
                     if layout.mailboxes.contains(click_position) {
                         app.activate_pane(Pane::Mailboxes);
@@ -156,6 +133,102 @@ fn run_app<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
 
         first_render = false;
     }
+}
+
+// Respond to mouse clicks and scrolling
+// Return true if an event was processed
+fn handle_mouse(
+    app: &mut App,
+    event: MouseEvent,
+    click_position: &mut Option<Position>,
+) -> Result<bool> {
+    let input_open = app.mailbox_picker.is_some() || app.search_input.is_some();
+    if event.kind == MouseEventKind::Down(MouseButton::Left) {
+        // Changing panes under an open input could move the mailbox cursor behind it
+        if input_open {
+            return Ok(false);
+        }
+        // Save the click position to activate the clicked pane during rendering because we only know the
+        // pane areas during rendering
+        *click_position = Some(Position {
+            x: event.column,
+            y: event.row,
+        });
+        return Ok(true);
+    }
+    let Some(key) = (match event.kind {
+        MouseEventKind::ScrollDown => Some(KeyCode::Down),
+        MouseEventKind::ScrollUp => Some(KeyCode::Up),
+        _ => None,
+    }) else {
+        return Ok(false);
+    };
+    if app.preview_scroll.is_none()
+        && let Some(picker) = app.mailbox_picker.as_mut()
+    {
+        let mailboxes = app.mailboxes.get_items();
+        if key == KeyCode::Down {
+            picker.next(mailboxes);
+        } else {
+            picker.previous(mailboxes);
+        }
+        return Ok(true);
+    }
+    let input_event = InputEvent::from_key(key);
+    Ok(if app.preview_scroll.is_some() {
+        handle_preview_key(app, &input_event)
+    } else {
+        handle_pane_key(app, &input_event)?
+    })
+}
+
+// Pass a key to a text input and return whether its value changed
+fn handle_input_key(input: &mut Input, mut key: KeyEvent) -> bool {
+    // tui-input binds Alt+d to deleting the previous word, but it should delete the next one
+    if key.code == KeyCode::Char('d') && key.modifiers == KeyModifiers::ALT {
+        return input
+            .handle(InputRequest::DeleteNextWord)
+            .is_some_and(|change| change.value);
+    }
+    // tui-input binds word keys to META, but terminals report Option and Esc prefixes as ALT
+    if matches!(key.code, KeyCode::Char(_)) && key.modifiers == KeyModifiers::ALT {
+        key.modifiers = KeyModifiers::META;
+    }
+    input
+        .handle_event(&Event::Key(key))
+        .is_some_and(|change| change.value)
+}
+
+enum KeyOutcome {
+    Quit,
+    Handled(bool),
+}
+
+// Route a key press to the open input, the preview, or the panes
+fn handle_key(app: &mut App, key: KeyEvent) -> Result<KeyOutcome> {
+    if app.preview_scroll.is_none() && !app.show_help {
+        if app.mailbox_picker.is_some() {
+            return Ok(KeyOutcome::Handled(handle_picker_key(app, key)?));
+        }
+        if app.search_input.is_some() {
+            return Ok(KeyOutcome::Handled(handle_search_key(app, key)?));
+        }
+    }
+
+    let input_event = InputEvent::from_event(key);
+    if input_event.key == KeyCode::Char('q') {
+        return Ok(KeyOutcome::Quit);
+    }
+
+    Ok(KeyOutcome::Handled(
+        if app.preview_scroll.is_some() && !app.show_help {
+            handle_preview_key(app, &input_event)
+        } else if handle_global_key(app, &input_event)? {
+            true
+        } else {
+            handle_pane_key(app, &input_event)?
+        },
+    ))
 }
 
 // Respond to keyboard presses for all panes
@@ -184,6 +257,59 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         _ => return Ok(false),
     }
 
+    Ok(true)
+}
+
+// Respond to keyboard presses while the mailbox picker is open
+// Return true if an event was processed
+fn handle_picker_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+    let Some(picker) = app.mailbox_picker.as_mut() else {
+        return Ok(false);
+    };
+    let mailboxes = app.mailboxes.get_items();
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Esc => app.mailbox_picker = None,
+        KeyCode::Enter => {
+            if let Some(index) = picker.selected(mailboxes) {
+                app.mailbox_picker = None;
+                app.select_mailbox(index)?;
+            }
+        }
+        KeyCode::Up => picker.previous(mailboxes),
+        KeyCode::Char('p') if control => picker.previous(mailboxes),
+        KeyCode::Down => picker.next(mailboxes),
+        KeyCode::Char('n') if control => picker.next(mailboxes),
+        _ => {
+            if handle_input_key(&mut picker.input, key) {
+                picker.on_query_changed(mailboxes);
+            }
+        }
+    }
+    Ok(true)
+}
+
+// Respond to keyboard presses while the message search input is open
+// Return true if an event was processed
+fn handle_search_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+    let Some(search) = app.search_input.as_mut() else {
+        return Ok(false);
+    };
+    match key.code {
+        KeyCode::Esc => {
+            app.message_search = search.previous.take();
+            app.search_input = None;
+            app.update_messages()?;
+        }
+        KeyCode::Enter => app.search_input = None,
+        _ => {
+            if handle_input_key(&mut search.input, key) {
+                let text = search.input.value();
+                app.message_search = (!text.is_empty()).then(|| text.to_owned());
+                app.update_messages()?;
+            }
+        }
+    }
     Ok(true)
 }
 
@@ -247,6 +373,15 @@ fn handle_mailbox_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         }
         KeyCode::Char('K') => {
             app.mailboxes.parent();
+        }
+        KeyCode::Char('/') => {
+            app.show_help = false;
+            let start = app
+                .mailboxes
+                .get_cursor_item()
+                .map(|mailbox| mailbox.mailbox.clone());
+            app.mailbox_picker = Some(MailboxPicker::new(start));
+            return Ok(true);
         }
         KeyCode::Char('a') => {
             if let Some(active_mailbox) = old_active_mailbox {
@@ -342,6 +477,13 @@ fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         }
         KeyCode::Char('p') if app.messages.get_cursor_item().is_some() => {
             app.preview_scroll = Some(0);
+        }
+        KeyCode::Char('/') => {
+            app.show_help = false;
+            app.search_input = Some(SearchEdit {
+                input: Input::new(app.message_search.clone().unwrap_or_default()),
+                previous: app.message_search.clone(),
+            });
         }
         _ => return Ok(false),
     }
@@ -460,6 +602,14 @@ fn render_mailboxes(frame: &mut Frame, app: &mut App, area: Rect) {
     const MAILBOX_HIGHLIGHT_STYLE: Style = Style::new()
         .bg(Color::LightBlue)
         .add_modifier(Modifier::BOLD);
+    let border_style = match app.active_pane {
+        Pane::Mailboxes => MAILBOX_BORDER_STYLE,
+        Pane::Messages => MESSAGE_BORDER_STYLE,
+    };
+    if let Some(picker) = app.mailbox_picker.as_ref() {
+        render_mailbox_picker(frame, picker, app.mailboxes.get_items(), area, border_style);
+        return;
+    }
     let mailboxes = app
         .mailboxes
         .get_items()
@@ -476,10 +626,6 @@ fn render_mailboxes(frame: &mut Frame, app: &mut App, area: Rect) {
             ))
         })
         .collect::<Vec<_>>();
-    let border_style = match app.active_pane {
-        Pane::Mailboxes => MAILBOX_BORDER_STYLE,
-        Pane::Messages => MESSAGE_BORDER_STYLE,
-    };
     let mailboxes_list = List::new(mailboxes)
         .block(
             Block::default()
@@ -500,6 +646,81 @@ fn render_mailboxes(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_stateful_widget(mailboxes_list, area, mailboxes_state);
 }
 
+// Render the mailbox picker in place of the mailbox list
+fn render_mailbox_picker(
+    frame: &mut Frame,
+    picker: &MailboxPicker,
+    mailboxes: &[app::Mailbox],
+    area: Rect,
+    border_style: Style,
+) {
+    const DIM_STYLE: Style = Style::new().fg(Color::DarkGray);
+    const MATCH_STYLE: Style = Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD);
+    const HIGHLIGHT_STYLE: Style = Style::new()
+        .bg(Color::LightBlue)
+        .add_modifier(Modifier::BOLD);
+    const TITLE_PREFIX: &str = "Mailboxes /";
+    let rows = picker.rows(mailboxes);
+    let selected = picker.selected(mailboxes);
+    let items = rows
+        .iter()
+        .map(|row| {
+            let mailbox = &mailboxes[row.index];
+            let leaf = mailbox.mailbox.get_leaf_name();
+            let style = if row.pickable {
+                Style::new()
+            } else {
+                DIM_STYLE
+            };
+            let mut spans = vec![Span::raw(" ".repeat(mailbox.depth))];
+            match row.highlight.clone() {
+                Some(range) => {
+                    spans.push(Span::styled(&leaf[..range.start], style));
+                    spans.push(Span::styled(&leaf[range.clone()], style.patch(MATCH_STYLE)));
+                    spans.push(Span::styled(&leaf[range.end..], style));
+                }
+                None => spans.push(Span::styled(leaf, style)),
+            }
+            if row.pickable {
+                spans.push(Span::styled(format!(" ({})", mailbox.message_count), style));
+            }
+            ListItem::new(Line::from(spans))
+        })
+        .collect::<Vec<_>>();
+    let pickable = rows.iter().filter(|row| row.pickable);
+    let match_count = pickable.clone().count();
+    let position = selected
+        .and_then(|index| pickable.clone().position(|row| row.index == index))
+        .map_or_default(|position| format!("{}/", position + 1));
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(border_style)
+                .title(format!(
+                    "{TITLE_PREFIX}{} ({position}{match_count})",
+                    picker.query()
+                )),
+        )
+        .highlight_style(HIGHLIGHT_STYLE);
+    let mut state = ListState::default()
+        .with_selected(selected.and_then(|index| rows.iter().position(|row| row.index == index)));
+    frame.render_stateful_widget(list, area, &mut state);
+    set_title_cursor(frame, area, TITLE_PREFIX, &picker.input);
+}
+
+// Place the terminal cursor inside an input shown in a block title after the prefix
+fn set_title_cursor(frame: &mut Frame, area: Rect, prefix: &str, input: &Input) {
+    let offset = u16::try_from(prefix.len() + input.visual_cursor()).unwrap_or(u16::MAX);
+    // Skip the top-left border corner, and stay left of the top-right one
+    let x = area
+        .x
+        .saturating_add(1)
+        .saturating_add(offset)
+        .min(area.right().saturating_sub(2));
+    frame.set_cursor_position(Position { x, y: area.y });
+}
+
 // Render the messages section of the UI
 fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
     const HIGHLIGHT_COLOR: Color = Color::LightBlue;
@@ -513,6 +734,8 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
     const HIGHLIGHT_STYLE: Style = Style::new()
         .bg(HIGHLIGHT_COLOR)
         .add_modifier(Modifier::BOLD);
+    const NO_MATCH_STYLE: Style = Style::new().fg(Color::DarkGray);
+    const SEARCH_PREFIX: &str = "Messages /";
     let messages = app
         .messages
         .iter_items_with_selected()
@@ -545,24 +768,46 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
         Pane::Messages => MESSAGE_BORDER_STYLE,
         Pane::Mailboxes => MAILBOX_BORDER_STYLE,
     };
+    let count = format!(
+        "({}{})",
+        app.messages
+            .get_cursor()
+            .map_or_default(|index| format!("{}/", index + 1)),
+        app.messages.get_items().len()
+    );
+    let query = app
+        .search_input
+        .as_ref()
+        .map(|search| search.input.value())
+        .or(app.message_search.as_deref());
+    let title = query.map_or_else(
+        || format!("Messages {count}"),
+        |query| format!("{SEARCH_PREFIX}{query} {count}"),
+    );
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border_style)
+        .title(title);
+    let inner = block.inner(area);
     let messages_list = List::new(messages)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(border_style)
-                .title(format!(
-                    "Messages ({}{})",
-                    app.messages
-                        .get_cursor()
-                        .map_or_default(|index| format!("{}/", index + 1)),
-                    app.messages.get_items().len()
-                )),
-        )
+        .block(block)
         .highlight_style(HIGHLIGHT_STYLE);
     let messages_state = app.messages.get_list_state();
     // Make the list scroll up as far as possible while still showing the selected item
     *messages_state.offset_mut() = 0;
     frame.render_stateful_widget(messages_list, area, messages_state);
+
+    if let Some(search) = app.message_search.as_ref()
+        && app.messages.get_items().is_empty()
+    {
+        frame.render_widget(
+            Line::styled(format!("No messages match \"{search}\""), NO_MATCH_STYLE),
+            inner,
+        );
+    }
+    if let Some(search) = app.search_input.as_ref() {
+        set_title_cursor(frame, area, SEARCH_PREFIX, &search.input);
+    }
 }
 
 fn close_hint() -> Line<'static> {
@@ -684,6 +929,7 @@ fn render_help(frame: &mut Frame) {
             ("Ctrl+j", "Next sibling"),
             ("Ctrl+k", "Prev sibling"),
             ("K", "Parent"),
+            ("/", "Pick mailbox"),
             ("u", "Mark unread"),
             ("r", "Mark read"),
             ("a", "Mark archived"),
@@ -711,6 +957,7 @@ fn render_help(frame: &mut Frame) {
             ("Ctrl+x", "Delete"),
             ("Enter", "Open URL/preview"),
             ("p", "Preview"),
+            ("/", "Search content"),
             ("Esc", "Remove cursor"),
         ],
     );

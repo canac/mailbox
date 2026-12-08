@@ -26,6 +26,7 @@ serde_json = { workspace = true }
 sigpipe = "0.1.3"
 tokio = { workspace = true }
 toml = { version = "1.0.6", default-features = false, features = ["parse", "serde"] }
+tui-input = "0.15"
 unicode-width = "0.2.2"
 webbrowser = "1.2.0"
 
@@ -34,3 +35,6 @@ clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true }
 clap_mangen = { workspace = true }
 database = { path = "../database" }
+
+[dev-dependencies]
+database = { path = "../database", features = ["test-utils"] }

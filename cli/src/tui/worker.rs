@@ -9,7 +9,8 @@ use tokio::runtime::Handle;
 
 pub enum Request {
     InitialLoad {
-        filter: Filter,
+        mailbox_filter: Filter,
+        message_filter: Filter,
         initial_mailbox: Option<Mailbox>,
     },
     LoadMessages(Filter),
@@ -61,22 +62,28 @@ pub fn spawn<B: Backend + Send + Sync + 'static>(
             let message_counter = message_counter.clone();
             let mailbox_counter = mailbox_counter.clone();
             let pending_requests = Arc::clone(&pending_requests);
+            let req_id = match &req {
+                Request::LoadMessages(_) => Some(message_counter.next()),
+                Request::LoadMailboxes(_) => Some(mailbox_counter.next()),
+                _ => None,
+            };
             handle.spawn(async move {
                 match req {
                     Request::InitialLoad {
-                        filter,
+                        mailbox_filter,
+                        message_filter,
                         initial_mailbox,
                     } => {
                         // Load the mailboxes and messages in parallel
                         pending_requests.fetch_add(1, Ordering::Relaxed);
                         let mailbox_db = Arc::clone(&db);
-                        let mailbox_filter = filter.clone();
                         let mailboxes =
                             tokio::spawn(
                                 async move { mailbox_db.load_mailboxes(mailbox_filter).await },
                             );
 
-                        let messages_filter = filter.with_mailbox_option(initial_mailbox.clone());
+                        let messages_filter =
+                            message_filter.with_mailbox_option(initial_mailbox.clone());
                         let messages =
                             tokio::spawn(async move { db.load_messages(messages_filter).await });
 
@@ -91,21 +98,19 @@ pub fn spawn<B: Backend + Send + Sync + 'static>(
                     }
                     Request::LoadMessages(filter) => {
                         pending_requests.fetch_add(1, Ordering::Relaxed);
-                        let req_id = message_counter.next();
                         let messages = db.load_messages(filter).await?;
                         pending_requests.fetch_sub(1, Ordering::Relaxed);
                         // Only use these messages if there aren't any fresher load requests in progress
-                        if message_counter.last() == req_id {
+                        if req_id.is_some_and(|id| message_counter.last() == id) {
                             tx_res.send(Response::LoadMessages(messages))?;
                         }
                     }
                     Request::LoadMailboxes(filter) => {
                         pending_requests.fetch_add(1, Ordering::Relaxed);
-                        let req_id = mailbox_counter.next();
                         let mailboxes = db.load_mailboxes(filter).await?;
                         pending_requests.fetch_sub(1, Ordering::Relaxed);
                         // Only use these mailboxes if there aren't any fresher load requests in progress
-                        if mailbox_counter.last() == req_id {
+                        if req_id.is_some_and(|id| mailbox_counter.last() == id) {
                             tx_res.send(Response::LoadMailboxes(mailboxes))?;
                         }
                     }

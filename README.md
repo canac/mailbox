@@ -102,6 +102,13 @@ $ mailbox view --mailbox=second-script/errors
 * Whoops! [second-script/errors] @ now
 ```
 
+Messages can also be filtered by their content with the `--search` flag. It only includes messages whose content contains the text, ignoring case for A to Z. `view`, `read`, `archive`, `clear`, and `tui` all accept the `--search` flag.
+
+```sh
+$ mailbox view --search "whoops"
+* Whoops! [second-script/errors] @ now
+```
+
 ## Clearing messages
 
 The final stage of a message's lifecycle is being deleted. `mailbox clear` permanently clears all archived messages.
@@ -144,9 +151,12 @@ The following keyboard commands allow navigating and performing operations on th
 - `Ctrl+j` or `Ctrl+down`: move the cursor to the next mailbox in the tree at the same depth or shallower, skipping over deeper mailboxes
 - `Ctrl+k` or `Ctrl+up`: move the cursor to the previous mailbox in the tree at the same depth or shallower, skipping over deeper mailboxes
 - `Escape`: remove the cursor
-- `u`: mark all visible messages in the selected mailbox as unread
-- `r`: mark all visible messages in the selected mailbox as read
-- `a`: mark all visible messages in the selected mailbox as archived
+- `u`: mark all messages in the selected mailbox that match the active states as unread
+- `r`: mark all messages in the selected mailbox that match the active states as read
+- `a`: mark all messages in the selected mailbox that match the active states as archived
+- `/`: find a mailbox by name
+
+`u`, `r`, and `a` act on the whole mailbox, including messages hidden by a message search.
 
 ### Message pane commands
 
@@ -168,10 +178,13 @@ The following keyboard commands allow navigating and performing operations on th
 - `Ctrl+x`: delete the selected messages or the message under the cursor
 - `Enter`: open the URL in the message under the cursor in a web browser or the preview popup if it has no URL
 - `p`: open the full message content in a popup
+- `/`: search message content
+
+While a search or the mailbox picker is open, all keys type into it, and readline shortcuts work.
 
 ### Command line arguments
 
-You can also set the initial message filters by passing the `--state` or `--mailbox` command line arguments, similar to `mailbox view`.
+You can also set the initial message filters by passing the `--state`, `--mailbox`, or `--search` command line arguments, similar to `mailbox view`.
 
 ```sh
 # Unread and read messages are initially shown
@@ -180,6 +193,8 @@ $ mailbox tui --state=unarchived
 # Read messages in the online-backup mailbox are initially shown
 $ mailbox tui --state=read --mailbox=online-backup
 
+# Messages containing "whoops" are initially shown
+$ mailbox tui --search "whoops"
 ```
 
 ## Starship notifications

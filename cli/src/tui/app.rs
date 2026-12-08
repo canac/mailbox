@@ -1,3 +1,4 @@
+use super::mailbox_picker::MailboxPicker;
 use super::multiselect_list::MultiselectList;
 use super::navigable_list::{Keyed, NavigableList};
 use super::tree_list::{Depth, TreeList};
@@ -10,7 +11,9 @@ use std::hash::Hasher;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::TryRecvError;
+use tui_input::Input;
 
+#[derive(Debug, Eq, PartialEq)]
 pub enum Pane {
     Mailboxes,
     Messages,
@@ -49,11 +52,19 @@ impl Keyed for Message {
     }
 }
 
+pub struct SearchEdit {
+    pub input: Input,
+    pub previous: Option<String>,
+}
+
 pub struct App {
     pub(crate) mailboxes: TreeList<Mailbox>,
     pub(crate) messages: MultiselectList<Message>,
     pub(crate) active_pane: Pane,
     pub(crate) active_states: HashSet<State>,
+    pub(crate) message_search: Option<String>,
+    pub(crate) mailbox_picker: Option<MailboxPicker>,
+    pub(crate) search_input: Option<SearchEdit>,
     pub(crate) pending_requests: Arc<AtomicUsize>,
     pub(crate) show_help: bool,
     pub(crate) preview_scroll: Option<u16>,
@@ -66,6 +77,7 @@ impl App {
         db: Database<B>,
         initial_mailbox: Option<database::Mailbox>,
         initial_states: Vec<State>,
+        initial_search: Option<String>,
     ) -> Result<Self> {
         let db = Arc::new(db);
         let pending_requests = Arc::new(AtomicUsize::new(0));
@@ -75,6 +87,9 @@ impl App {
             mailboxes: TreeList::new(),
             messages: MultiselectList::new(),
             active_states: initial_states.into_iter().collect(),
+            message_search: initial_search,
+            mailbox_picker: None,
+            search_input: None,
             show_help: false,
             preview_scroll: None,
             worker_tx,
@@ -82,7 +97,8 @@ impl App {
             pending_requests,
         };
         app.worker_tx.send(Request::InitialLoad {
-            filter: app.get_display_filter(),
+            mailbox_filter: app.get_mailbox_filter(),
+            message_filter: app.get_display_filter(),
             initial_mailbox,
         })?;
         Ok(app)
@@ -130,6 +146,14 @@ impl App {
         mailboxes
     }
 
+    // Move the mailbox cursor to the mailbox
+    pub fn select_mailbox(&mut self, index: usize) -> Result<()> {
+        self.mailboxes.set_cursor(Some(index));
+        self.update_messages()?;
+        self.activate_pane(Pane::Messages);
+        Ok(())
+    }
+
     // Update the messages list based on the mailbox and other filters
     pub fn filter_messages(&mut self) {
         let filter = self.get_display_filter();
@@ -145,10 +169,14 @@ impl App {
 
     // Update the mailboxes list
     pub fn update_mailboxes(&self) -> Result<()> {
-        self.worker_tx.send(Request::LoadMailboxes(
-            Filter::new().with_states(self.get_active_states()),
-        ))?;
+        self.worker_tx
+            .send(Request::LoadMailboxes(self.get_mailbox_filter()))?;
         Ok(())
+    }
+
+    // Get the filter for mailbox counts, which ignore the message search
+    fn get_mailbox_filter(&self) -> Filter {
+        Filter::new().with_states(self.get_active_states())
     }
 
     // Update the messages list based on the mailbox and other filters
@@ -231,6 +259,7 @@ impl App {
                     .map(|mailbox| mailbox.mailbox.clone()),
             )
             .with_states(self.get_active_states())
+            .with_search_option(self.message_search.clone())
     }
 
     // // Get the filter representing which messages are selected and should be acted upon
@@ -256,17 +285,22 @@ impl App {
     // Change the state of all selected messages
     pub fn set_selected_message_states(&mut self, new_state: State) -> Result<()> {
         let action_filter = self.get_action_filter();
-        self.set_message_states(action_filter, new_state)
+        self.set_message_states(action_filter, new_state, false)
     }
 
-    // Change the state of all displayed messages in a message regardless of which messages are selected
+    // Change the state of all messages in a mailbox with an active state, ignoring the message search
     pub fn set_mailbox_message_state(
         &mut self,
         mailbox: database::Mailbox,
         new_state: State,
     ) -> Result<()> {
-        let action_filter = self.get_display_filter().with_mailbox(mailbox);
-        self.set_message_states(action_filter, new_state)
+        let action_filter = Filter::new()
+            .with_mailbox(mailbox)
+            .with_states(self.get_active_states());
+        // When the messages are filtered, hidden messages may change state, we can't know how to adjust the counts,
+        // so we must reload
+        let force_refresh = self.message_search.is_some();
+        self.set_message_states(action_filter, new_state, force_refresh)
     }
 
     // Delete all selected messages
@@ -298,7 +332,12 @@ impl App {
     }
 
     // Change the state of all messages matching the filter
-    fn set_message_states(&mut self, action_filter: Filter, new_state: State) -> Result<()> {
+    fn set_message_states(
+        &mut self,
+        action_filter: Filter,
+        new_state: State,
+        force_refresh: bool,
+    ) -> Result<()> {
         // Optimistically update the messages list
         let display_filter = self.get_display_filter();
         let (remaining, removed) = self
@@ -330,7 +369,7 @@ impl App {
             new_state,
             // If changing the mailbox list changed the active mailbox, the message list needs to be refreshed
             // The actual refreshing is done when handle_worker_response receives the Mutated response
-            refresh: self.get_display_filter() != old_display_filter,
+            refresh: force_refresh || self.get_display_filter() != old_display_filter,
         })?;
 
         Ok(())

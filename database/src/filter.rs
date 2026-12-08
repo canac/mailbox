@@ -85,6 +85,9 @@ pub struct Filter {
         default
     )]
     states: Option<Vec<State>>,
+
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    search: Option<String>,
 }
 
 // Filter is a consistent interface for filtering messages in Database methods.
@@ -115,6 +118,20 @@ impl Filter {
         self
     }
 
+    // Add a case-insensitive content search
+    pub fn with_search(mut self, search: String) -> Self {
+        self.search = Some(search);
+        self
+    }
+
+    // Add a content search if the option is Some
+    pub fn with_search_option(self, search: Option<String>) -> Self {
+        match search {
+            Some(search) => self.with_search(search),
+            None => self,
+        }
+    }
+
     // Add IDs to a filter
     pub fn with_ids(mut self, ids: Vec<Id>) -> Self {
         self.ids = Some(ids);
@@ -138,12 +155,18 @@ impl Filter {
                 self.states
                     .map(|states| Expr::col(MessageIden::State).is_in(states.iter().copied())),
             )
+            .add_option(self.search.map(|search| {
+                Expr::cust_with_values("instr(lower(content), lower(?)) > 0", [search])
+            }))
     }
 
     // Determine whether a message filter is unrestricted and matches all messages
     #[must_use]
     pub fn matches_all(&self) -> bool {
-        self.ids.is_none() && self.mailbox.is_none() && self.states.is_none()
+        self.ids.is_none()
+            && self.mailbox.is_none()
+            && self.states.is_none()
+            && self.search.is_none()
     }
 
     // Determine whether a message matches the filter
@@ -165,6 +188,14 @@ impl Filter {
         }
         if let Some(states) = self.states.as_ref()
             && !states.contains(&message.state)
+        {
+            return false;
+        }
+        if let Some(search) = self.search.as_ref()
+            && !message
+                .content
+                .to_ascii_lowercase()
+                .contains(&search.to_ascii_lowercase())
         {
             return false;
         }
@@ -198,6 +229,7 @@ mod tests {
                 .matches_all()
         );
         assert!(!Filter::new().with_states(vec![State::Unread]).matches_all());
+        assert!(!Filter::new().with_search(String::from("foo")).matches_all());
     }
 
     #[test]
@@ -274,6 +306,41 @@ mod tests {
             !Filter::new()
                 .with_states(vec![State::Read])
                 .matches_message(&message)
+        );
+    }
+
+    #[test]
+    fn test_matches_message_search_case() {
+        let message = get_message();
+        assert!(
+            Filter::new()
+                .with_search(String::from("content"))
+                .matches_message(&message)
+        );
+        assert!(
+            Filter::new()
+                .with_search(String::from("CoNtEnT"))
+                .matches_message(&message)
+        );
+        assert!(
+            !Filter::new()
+                .with_search(String::from("foo"))
+                .matches_message(&message)
+        );
+
+        let accented = Message {
+            content: String::from("été"),
+            ..get_message()
+        };
+        assert!(
+            Filter::new()
+                .with_search(String::from("été"))
+                .matches_message(&accented)
+        );
+        assert!(
+            !Filter::new()
+                .with_search(String::from("ÉTÉ"))
+                .matches_message(&accented)
         );
     }
 

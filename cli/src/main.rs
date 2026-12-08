@@ -152,22 +152,29 @@ async fn run<B: Backend + Send + Sync + 'static>(
             print!("{}", formatter.format_messages(&messages)?);
         }
 
-        Command::View { mailbox, state, .. } => {
+        Command::View {
+            mailbox,
+            search,
+            state,
+            ..
+        } => {
             let messages = db
                 .load_messages(
                     Filter::new()
                         .with_mailbox_option(mailbox)
+                        .with_search_option(search)
                         .with_states(states_from_view_message_state(state)),
                 )
                 .await?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
-        Command::Read { mailbox } => {
+        Command::Read { mailbox, search } => {
             let messages = db
                 .change_state(
                     Filter::new()
                         .with_mailbox_option(mailbox)
+                        .with_search_option(search)
                         .with_states(vec![State::Unread]),
                     State::Read,
                 )
@@ -175,11 +182,12 @@ async fn run<B: Backend + Send + Sync + 'static>(
             print!("{}", formatter.format_messages(&messages)?);
         }
 
-        Command::Archive { mailbox } => {
+        Command::Archive { mailbox, search } => {
             let messages = db
                 .change_state(
                     Filter::new()
                         .with_mailbox_option(mailbox)
+                        .with_search_option(search)
                         .with_states(vec![State::Unread, State::Read]),
                     State::Archived,
                 )
@@ -187,19 +195,24 @@ async fn run<B: Backend + Send + Sync + 'static>(
             print!("{}", formatter.format_messages(&messages)?);
         }
 
-        Command::Clear { mailbox } => {
+        Command::Clear { mailbox, search } => {
             let messages = db
                 .delete_messages(
                     Filter::new()
                         .with_mailbox_option(mailbox)
+                        .with_search_option(search)
                         .with_states(vec![State::Archived]),
                 )
                 .await?;
             print!("{}", formatter.format_messages(&messages)?);
         }
 
-        Command::Tui { mailbox, state } => {
-            crate::tui::run(db, mailbox, states_from_view_message_state(state))?;
+        Command::Tui {
+            mailbox,
+            search,
+            state,
+        } => {
+            crate::tui::run(db, mailbox, states_from_view_message_state(state), search)?;
         }
 
         Command::Config { .. } => unreachable!("config commands are handled in main"),
