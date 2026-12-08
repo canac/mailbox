@@ -8,20 +8,20 @@ use std::str::FromStr;
 pub struct Mailbox(String);
 
 impl Mailbox {
-    // Iterate over the mailbox's ancestor mailboxes, including itself
-    // Mailbox "a/b/c" with produce "a", "a/b", "a/b/c"
+    /// Iterate over the mailbox's ancestor mailboxes, including itself
+    /// Mailbox "a/b/c" with produce "a", "a/b", "a/b/c"
     pub fn iter_ancestors(&self) -> impl Iterator<Item = Self> + '_ {
         let sections = self.0.split('/').collect::<Vec<_>>();
         (0..sections.len()).map(move |index| Self(sections[0..=index].join("/")))
     }
 
-    // Return the name of the mailbox without its ancestors
+    /// Return the name of the mailbox without its ancestors
     #[must_use]
     pub fn get_leaf_name(&self) -> &str {
         self.0.split('/').next_back().unwrap_or_default()
     }
 
-    // Return true if the mailbox is an ancestor of the other mailbox
+    /// Return true if the mailbox is an ancestor of the other mailbox
     #[must_use]
     pub fn is_ancestor_of(&self, other: &Self) -> bool {
         other.0.starts_with(&format!("{}/", self.0))

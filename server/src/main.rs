@@ -93,8 +93,8 @@ async fn delete_messages(data: Data<AppData>, filter: Query<Filter>) -> Result<J
     Ok(Json(messages))
 }
 
-// Return a config factory function that can be passed to App::configure to setup all the data,
-// routes and middleware for the app
+/// Return a config factory function that can be passed to `App::configure` to setup all the data,
+/// routes and middleware for the app
 fn get_config_factory(
     backend: SqliteBackend,
     auth_token: Option<&str>,

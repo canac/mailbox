@@ -14,7 +14,7 @@ pub struct HttpBackend {
 }
 
 impl HttpBackend {
-    // Create a new HttpBackend instance
+    /// Create a new `HttpBackend` instance
     pub fn new(api_url: String, api_token: Option<String>) -> Result<Self> {
         let mut headers = HeaderMap::new();
         if let Some(token) = api_token {
@@ -34,7 +34,7 @@ impl HttpBackend {
         })
     }
 
-    // Generate an error from a failed response
+    /// Generate an error from a failed response
     async fn make_error(res: Response) -> anyhow::Error {
         let url = res.url().to_string();
         let status = res.status();

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use std::string::ToString;
 
-// Serialize Option<Vec<T>> into a comma-separated string so that serde_urlencoded can handle it
+/// Serialize Option<Vec<T>> into a comma-separated string so that `serde_urlencoded` can handle it
 #[allow(clippy::ref_option)]
 fn serialize_vec_to_csv<S, T>(vec: &Option<Vec<T>>, serializer: S) -> Result<S::Ok, S::Error>
 where
@@ -28,7 +28,7 @@ where
     }
 }
 
-// Deserialize Option<Vec<T>> from a comma-separated string so that serde_urlencoded can handle it
+/// Deserialize Option<Vec<T>> from a comma-separated string so that `serde_urlencoded` can handle it
 fn deserialize_vec_from_csv<'de, D, T>(deserializer: D) -> Result<Option<Vec<T>>, D::Error>
 where
     D: Deserializer<'de>,
@@ -48,7 +48,7 @@ where
     .transpose()
 }
 
-// Escape GLOB metacharacters
+/// Escape GLOB metacharacters
 fn escape_glob(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for c in value.chars() {
@@ -90,21 +90,21 @@ pub struct Filter {
     search: Option<String>,
 }
 
-// Filter is a consistent interface for filtering messages in Database methods.
-// It utilizes the builder pattern.
+/// Filter is a consistent interface for filtering messages in Database methods.
+/// It utilizes the builder pattern.
 impl Filter {
-    // Create a new message filter
+    /// Create a new message filter
     pub fn new() -> Self {
         Self::default()
     }
 
-    // Add a mailbox filter
+    /// Add a mailbox filter
     pub fn with_mailbox(mut self, mailbox: Mailbox) -> Self {
         self.mailbox = Some(mailbox);
         self
     }
 
-    // Add a mailbox filter if the option is Some
+    /// Add a mailbox filter if the option is Some
     pub fn with_mailbox_option(self, mailbox: Option<Mailbox>) -> Self {
         match mailbox {
             Some(mailbox) => self.with_mailbox(mailbox),
@@ -112,19 +112,19 @@ impl Filter {
         }
     }
 
-    // Add a states filter
+    /// Add a states filter
     pub fn with_states(mut self, states: Vec<State>) -> Self {
         self.states = Some(states);
         self
     }
 
-    // Add a case-insensitive content search
+    /// Add a case-insensitive content search
     pub fn with_search(mut self, search: String) -> Self {
         self.search = Some(search);
         self
     }
 
-    // Add a content search if the option is Some
+    /// Add a content search if the option is Some
     pub fn with_search_option(self, search: Option<String>) -> Self {
         match search {
             Some(search) => self.with_search(search),
@@ -132,13 +132,13 @@ impl Filter {
         }
     }
 
-    // Add IDs to a filter
+    /// Add IDs to a filter
     pub fn with_ids(mut self, ids: Vec<Id>) -> Self {
         self.ids = Some(ids);
         self
     }
 
-    // Generate a sea-query where expression message filter
+    /// Generate a sea-query where expression message filter
     #[must_use]
     pub fn get_where(self) -> Condition {
         Cond::all()
@@ -160,7 +160,7 @@ impl Filter {
             }))
     }
 
-    // Determine whether a message filter is unrestricted and matches all messages
+    /// Determine whether a message filter is unrestricted and matches all messages
     #[must_use]
     pub fn matches_all(&self) -> bool {
         self.ids.is_none()
@@ -169,7 +169,7 @@ impl Filter {
             && self.search.is_none()
     }
 
-    // Determine whether a message matches the filter
+    /// Determine whether a message matches the filter
     #[must_use]
     pub fn matches_message(&self, message: &Message) -> bool {
         if let Some(ids) = self.ids.as_ref()

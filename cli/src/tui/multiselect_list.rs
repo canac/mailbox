@@ -13,16 +13,16 @@ pub struct MultiselectList<Item>
 where
     Item: Keyed,
 {
-    // Represents the location of the cursor in the list
+    /// Represents the location of the cursor in the list
     state: ListState,
 
-    // Represents the items in the list
+    /// Represents the items in the list
     items: Vec<Item>,
 
-    // Holds the keys of the selected items
+    /// Holds the keys of the selected items
     selected_items: HashSet<u64>,
 
-    // Represents whether moving the cursor selects or deselects items
+    /// Represents whether moving the cursor selects or deselects items
     selection_mode: SelectionMode,
 }
 
@@ -42,7 +42,7 @@ where
         self.state.selected()
     }
 
-    // Move the cursor to the new location, potentially selecting or deselecting items based on selection_mode
+    /// Move the cursor to the new location, potentially selecting or deselecting items based on `selection_mode`
     fn set_cursor(&mut self, new_cursor: Option<usize>) {
         let old_cursor = self.state.selected();
         self.state.select(new_cursor);
@@ -71,7 +71,7 @@ impl<Item> MultiselectList<Item>
 where
     Item: Keyed,
 {
-    // Create a new list with no items
+    /// Create a new list with no items
     pub fn new() -> Self {
         Self {
             state: ListState::default(),
@@ -81,29 +81,29 @@ where
         }
     }
 
-    // Return a reference to the list state
+    /// Return a reference to the list state
     pub fn get_list_state(&mut self) -> &mut ListState {
         &mut self.state
     }
 
-    // Get the current selection mode
+    /// Get the current selection mode
     pub fn get_selection_mode(&self) -> SelectionMode {
         self.selection_mode
     }
 
-    // Set the current selection mode
+    /// Set the current selection mode
     pub fn set_selection_mode(&mut self, selection_mode: SelectionMode) {
         self.selection_mode = selection_mode;
     }
 
-    // Iterate over the items and their selected state
+    /// Iterate over the items and their selected state
     pub fn iter_items_with_selected(&self) -> impl ExactSizeIterator<Item = (&Item, bool)> {
         self.items
             .iter()
             .map(|item| (item, self.selected_items.contains(&item.get_key())))
     }
 
-    // Replace the list's items with a new set of items
+    /// Replace the list's items with a new set of items
     pub fn replace_items(&mut self, items: Vec<Item>) {
         // Temporarily disable the the selection mode so that replace_items
         // doesn't select or deselect items when it moves the cursor
@@ -127,12 +127,12 @@ where
         self.selection_mode = selection_mode;
     }
 
-    // Determine whether an item is selected by its key
+    /// Determine whether an item is selected by its key
     pub fn get_item_selected(&self, key: u64) -> bool {
         self.selected_items.contains(&key)
     }
 
-    // Set whether an item is selected by its key
+    /// Set whether an item is selected by its key
     pub fn set_item_selected(&mut self, key: u64, selected: bool) {
         if selected {
             self.selected_items.insert(key);
@@ -141,14 +141,14 @@ where
         }
     }
 
-    // Toggle the selection state of the item at the cursor
+    /// Toggle the selection state of the item at the cursor
     pub fn toggle_cursor_selected(&mut self) {
         if let Some(key) = self.get_cursor_item().map(Keyed::get_key) {
             self.set_item_selected(key, !self.get_item_selected(key));
         }
     }
 
-    // Set the selected state of all items
+    /// Set the selected state of all items
     pub fn set_all_selected(&mut self, new_selected: bool) {
         if new_selected {
             self.selected_items = self.items.iter().map(Keyed::get_key).collect();
@@ -157,7 +157,7 @@ where
         }
     }
 
-    // Return a vector of the selected items
+    /// Return a vector of the selected items
     pub fn get_selected_items(&self) -> impl Iterator<Item = &Item> {
         self.items
             .iter()
@@ -171,15 +171,15 @@ mod tests {
 
     type Item = u64;
 
-    // Create a MultiselectList containing a certain number of unselected items
+    /// Create a `MultiselectList` containing a certain number of unselected items
     fn get_sized_list(size: usize) -> MultiselectList<Item> {
         let mut list = MultiselectList::<Item>::new();
         list.replace_items((0..size).map(|index| index as Item).collect());
         list
     }
 
-    // Start with a list with no items selected, then move the cursor and
-    // return a vector if the indexes of the selected items
+    /// Start with a list with no items selected, then move the cursor and
+    /// return a vector if the indexes of the selected items
     fn set_cursor_helper(
         mut list: MultiselectList<Item>,
         start: Option<usize>,

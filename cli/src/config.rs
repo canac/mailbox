@@ -34,7 +34,7 @@ pub struct Config {
 }
 
 impl Config {
-    // Load the configuration file from the provided path
+    /// Load the configuration file from the provided path
     pub fn load(path: &PathBuf) -> Result<Option<Self>> {
         match std::fs::read_to_string(path) {
             Ok(contents) => Ok(Some(toml::from_str(&contents).with_context(|| {
@@ -45,7 +45,7 @@ impl Config {
         }
     }
 
-    // Return the configured override for the given mailbox if there is one
+    /// Return the configured override for the given mailbox if there is one
     pub fn get_override(&self, mailbox: &Mailbox) -> Option<Override> {
         let sections = mailbox.as_ref().split('/').collect::<Vec<_>>();
         (0..sections.len())
@@ -54,8 +54,8 @@ impl Config {
             .copied()
     }
 
-    // Take an iterator of new messages and apply the overrides defined in
-    // this config, returning the new iterator
+    /// Take an iterator of new messages and apply the overrides defined in
+    /// this config, returning the new iterator
     pub fn apply_override(&self, message: NewMessage) -> Option<NewMessage> {
         let overridden_state = self.get_override(&message.mailbox);
         let state = match overridden_state {

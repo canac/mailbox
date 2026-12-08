@@ -8,17 +8,17 @@ fn no_color(str: &str) -> ColoredString {
     str.normal()
 }
 
-// Represents a line of characters with a max length that can be built up over time
+/// Represents a line of characters with a max length that can be built up over time
 pub struct TruncatedLine {
-    // The number of available columns in the line
+    /// The number of available columns in the line
     available_columns: usize,
 
-    // The sections that make up the truncated line
+    /// The sections that make up the truncated line
     sections: Vec<(String, ApplyColor)>,
 }
 
 impl TruncatedLine {
-    // Create a new instance
+    /// Create a new instance
     pub fn new(max_columns: usize) -> Self {
         Self {
             available_columns: max_columns,
@@ -26,7 +26,7 @@ impl TruncatedLine {
         }
     }
 
-    // Add more characters to the line, enforcing the maximum line length
+    /// Add more characters to the line, enforcing the maximum line length
     pub fn append(&mut self, new_chars: impl Into<String>, colorize: Option<ApplyColor>) {
         let new_chars: String = new_chars.into();
         if !new_chars.is_empty() {
@@ -35,7 +35,7 @@ impl TruncatedLine {
         }
     }
 
-    // Generate the string representation of this line
+    /// Generate the string representation of this line
     fn generate(&self) -> String {
         let mut line = String::new();
 
@@ -81,11 +81,11 @@ impl Display for TruncatedLine {
     }
 }
 
-// Truncate the input string to fit within a given width, taking
-// non-single-width Unicode characters into account
-// Returns the truncated string and its width
-// Uses the algorithm in https://github.com/Aetf/unicode-truncate with added
-// support for adding ellipses when the string is truncated
+/// Truncate the input string to fit within a given width, taking
+/// non-single-width Unicode characters into account
+/// Returns the truncated string and its width
+/// Uses the algorithm in <https://github.com/Aetf/unicode-truncate> with added
+/// support for adding ellipses when the string is truncated
 pub fn truncate_string(input: &str, width: usize) -> (String, usize) {
     let (add_ellipsis, byte_index, new_width) = input
         .char_indices()
@@ -127,12 +127,12 @@ pub fn truncate_string(input: &str, width: usize) -> (String, usize) {
 
 const TAB_WIDTH: usize = 8;
 
-// Collapse line breaks and tabs into spaces so that content fits on one line
+/// Collapse line breaks and tabs into spaces so that content fits on one line
 pub fn single_line(input: &str) -> String {
     input.replace(['\n', '\t'], " ")
 }
 
-// Manually expand tabs because ratatui drops control characters like tabs
+/// Manually expand tabs because ratatui drops control characters like tabs
 pub fn expand_tabs(input: &str) -> String {
     let mut output = String::with_capacity(input.len());
     let mut column = 0;

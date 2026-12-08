@@ -135,8 +135,8 @@ fn run_app<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
     }
 }
 
-// Respond to mouse clicks and scrolling
-// Return true if an event was processed
+/// Respond to mouse clicks and scrolling
+/// Return true if an event was processed
 fn handle_mouse(
     app: &mut App,
     event: MouseEvent,
@@ -182,7 +182,7 @@ fn handle_mouse(
     })
 }
 
-// Pass a key to a text input and return whether its value changed
+/// Pass a key to a text input and return whether its value changed
 fn handle_input_key(input: &mut Input, mut key: KeyEvent) -> bool {
     // tui-input binds Alt+d to deleting the previous word, but it should delete the next one
     if key.code == KeyCode::Char('d') && key.modifiers == KeyModifiers::ALT {
@@ -204,7 +204,7 @@ enum KeyOutcome {
     Handled(bool),
 }
 
-// Route a key press to the open input, the preview, or the panes
+/// Route a key press to the open input, the preview, or the panes
 fn handle_key(app: &mut App, key: KeyEvent) -> Result<KeyOutcome> {
     if app.preview_scroll.is_none() && !app.show_help {
         if app.mailbox_picker.is_some() {
@@ -231,8 +231,8 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Result<KeyOutcome> {
     ))
 }
 
-// Respond to keyboard presses for all panes
-// Return true if an event was processed
+/// Respond to keyboard presses for all panes
+/// Return true if an event was processed
 fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     let control = event.control;
     match event.key {
@@ -260,8 +260,8 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     Ok(true)
 }
 
-// Respond to keyboard presses while the mailbox picker is open
-// Return true if an event was processed
+/// Respond to keyboard presses while the mailbox picker is open
+/// Return true if an event was processed
 fn handle_picker_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     let Some(picker) = app.mailbox_picker.as_mut() else {
         return Ok(false);
@@ -289,8 +289,8 @@ fn handle_picker_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     Ok(true)
 }
 
-// Respond to keyboard presses while the message search input is open
-// Return true if an event was processed
+/// Respond to keyboard presses while the message search input is open
+/// Return true if an event was processed
 fn handle_search_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     let Some(search) = app.search_input.as_mut() else {
         return Ok(false);
@@ -313,8 +313,8 @@ fn handle_search_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     Ok(true)
 }
 
-// Respond to keyboard presses for the message preview
-// Return true if an event was processed
+/// Respond to keyboard presses for the message preview
+/// Return true if an event was processed
 fn handle_preview_key(app: &mut App, event: &InputEvent) -> bool {
     let Some(scroll) = app.preview_scroll else {
         return false;
@@ -336,8 +336,8 @@ fn handle_preview_key(app: &mut App, event: &InputEvent) -> bool {
     true
 }
 
-// Respond to keyboard presses for the active pane
-// Return true if an event was processed
+/// Respond to keyboard presses for the active pane
+/// Return true if an event was processed
 fn handle_pane_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     Ok(match app.active_pane {
         Pane::Mailboxes => handle_mailbox_key(app, event)?,
@@ -345,8 +345,8 @@ fn handle_pane_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     })
 }
 
-// Respond to keyboard presses for the mailbox pane
-// Return true if an event was processed
+/// Respond to keyboard presses for the mailbox pane
+/// Return true if an event was processed
 fn handle_mailbox_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     let control = event.control;
     let old_active_mailbox = app
@@ -430,7 +430,7 @@ fn handle_mailbox_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     Ok(true)
 }
 
-// Respond to keyboard presses for the messages pane
+/// Respond to keyboard presses for the messages pane
 fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     let control = event.control;
     match event.key {
@@ -491,7 +491,7 @@ fn handle_message_key(app: &mut App, event: &InputEvent) -> Result<bool> {
     Ok(true)
 }
 
-// Calculate the positions of each of the areas in the frame
+/// Calculate the positions of each of the areas in the frame
 fn layout(frame: &Frame) -> AppLayout {
     // Create the content and footer chunks
     let frame_size = frame.area();
@@ -520,7 +520,7 @@ fn layout(frame: &Frame) -> AppLayout {
     }
 }
 
-// Render the frame into the pre-calulated layout
+/// Render the frame into the pre-calulated layout
 fn ui(frame: &mut Frame, app: &mut App, layout: &AppLayout) {
     render_mailboxes(frame, app, layout.mailboxes);
     render_messages(frame, app, layout.messages);
@@ -534,7 +534,7 @@ fn ui(frame: &mut Frame, app: &mut App, layout: &AppLayout) {
     }
 }
 
-// Render the status section of the footer UI
+/// Render the status section of the footer UI
 fn render_status(frame: &mut Frame, app: &App, area: Rect) {
     const ACTIVE_STYLE: Style = Style::new().fg(Color::Black).bg(Color::Green);
     const INACTIVE_STYLE: Style = Style::new();
@@ -580,7 +580,7 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(status, area);
 }
 
-// Render the loading section of the footer UI
+/// Render the loading section of the footer UI
 fn render_loading(frame: &mut Frame, app: &App, area: Rect) {
     const LOADING_STYLE: Style = Style::new().fg(Color::LightBlue);
     let loading = Line::from(vec![Span::styled(
@@ -594,7 +594,7 @@ fn render_loading(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(loading, area);
 }
 
-// Render the mailboxes section of the UI
+/// Render the mailboxes section of the UI
 fn render_mailboxes(frame: &mut Frame, app: &mut App, area: Rect) {
     const MAILBOX_STYLE: Style = Style::new();
     const MAILBOX_BORDER_STYLE: Style = Style::new().fg(Color::LightBlue);
@@ -646,7 +646,7 @@ fn render_mailboxes(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_stateful_widget(mailboxes_list, area, mailboxes_state);
 }
 
-// Render the mailbox picker in place of the mailbox list
+/// Render the mailbox picker in place of the mailbox list
 fn render_mailbox_picker(
     frame: &mut Frame,
     picker: &MailboxPicker,
@@ -709,7 +709,7 @@ fn render_mailbox_picker(
     set_title_cursor(frame, area, TITLE_PREFIX, &picker.input);
 }
 
-// Place the terminal cursor inside an input shown in a block title after the prefix
+/// Place the terminal cursor inside an input shown in a block title after the prefix
 fn set_title_cursor(frame: &mut Frame, area: Rect, prefix: &str, input: &Input) {
     let offset = u16::try_from(prefix.len() + input.visual_cursor()).unwrap_or(u16::MAX);
     // Skip the top-left border corner, and stay left of the top-right one
@@ -721,7 +721,7 @@ fn set_title_cursor(frame: &mut Frame, area: Rect, prefix: &str, input: &Input) 
     frame.set_cursor_position(Position { x, y: area.y });
 }
 
-// Render the messages section of the UI
+/// Render the messages section of the UI
 fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
     const HIGHLIGHT_COLOR: Color = Color::LightBlue;
     const BULLET_STYLE: Style = Style::new()
@@ -814,7 +814,7 @@ fn close_hint() -> Line<'static> {
     Line::styled(" Press Esc to close ", Style::new().fg(Color::DarkGray)).right_aligned()
 }
 
-// Render the full content of the message under the cursor in a scrollable popup
+/// Render the full content of the message under the cursor in a scrollable popup
 fn render_preview(frame: &mut Frame, app: &mut App) {
     const BORDER_STYLE: Style = Style::new().fg(Color::LightGreen);
     const TIMESTAMP_STYLE: Style = Style::new().fg(Color::Yellow);
@@ -878,7 +878,7 @@ fn render_preview(frame: &mut Frame, app: &mut App) {
     }
 }
 
-// Build a help column
+/// Build a help column
 fn help_section(title: &str, shortcuts: &[(&str, &str)]) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(
         title.to_owned(),
@@ -890,7 +890,7 @@ fn help_section(title: &str, shortcuts: &[(&str, &str)]) -> Vec<Line<'static>> {
     lines
 }
 
-// Render the keyboard shortcuts help popup
+/// Render the keyboard shortcuts help popup
 #[allow(clippy::too_many_lines)]
 fn render_help(frame: &mut Frame) {
     let mut global_text = help_section(
@@ -1014,8 +1014,8 @@ fn render_help(frame: &mut Frame) {
     frame.render_widget(Paragraph::new(message_text), columns[4].inner(col_margin));
 }
 
-// If the message contains an https URL, open it in a web browser
-// Returns whether the message contained a URL
+/// If the message contains an https URL, open it in a web browser
+/// Returns whether the message contained a URL
 fn open_message(message: &Message) -> bool {
     let mut finder = LinkFinder::new();
     finder.kinds(&[LinkKind::Url]);

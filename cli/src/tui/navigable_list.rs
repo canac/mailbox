@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 pub trait Keyed {
-    // Return the unique key of an object
+    /// Return the unique key of an object
     fn get_key(&self) -> u64;
 }
 
@@ -20,7 +20,7 @@ where
     fn get_cursor(&self) -> Option<usize>;
     fn set_cursor(&mut self, cursor: Option<usize>);
 
-    // Move the cursor to the first item
+    /// Move the cursor to the first item
     fn first(&mut self) {
         self.set_cursor(if self.get_items().is_empty() {
             None
@@ -29,7 +29,7 @@ where
         });
     }
 
-    // Move the cursor to the last item
+    /// Move the cursor to the last item
     fn last(&mut self) {
         self.set_cursor(match self.get_items().len() {
             0 => None,
@@ -37,7 +37,7 @@ where
         });
     }
 
-    // Move the cursor forward by `change` items (backward if `change` is negative)
+    /// Move the cursor forward by `change` items (backward if `change` is negative)
     fn move_cursor_relative(&mut self, change: i32) {
         self.set_cursor(match self.get_items().len() {
             0 => None,
@@ -49,28 +49,28 @@ where
         });
     }
 
-    // Move the cursor to the next item
+    /// Move the cursor to the next item
     fn next(&mut self) {
         self.move_cursor_relative(1);
     }
 
-    // Move the cursor to the previous item
+    /// Move the cursor to the previous item
     fn previous(&mut self) {
         self.move_cursor_relative(-1);
     }
 
-    // Remove the cursor from any item
+    /// Remove the cursor from any item
     fn remove_cursor(&mut self) {
         self.set_cursor(None);
     }
 
-    // Return a reference to the item at the cursor
+    /// Return a reference to the item at the cursor
     fn get_cursor_item(&self) -> Option<&Item> {
         self.get_cursor()
             .and_then(|index| self.get_items().get(index))
     }
 
-    // Replace the list's items with a new set of items
+    /// Replace the list's items with a new set of items
     fn replace_items(&mut self, items: Vec<Item>) {
         let cursor_candidates = self.get_cursor().map_or_else(Vec::new, |index| {
             // The items at and after the cursor are the first candidates,
@@ -139,7 +139,7 @@ mod tests {
         }
     }
 
-    // Create a List containing a certain number of items
+    /// Create a List containing a certain number of items
     fn get_sized_list(size: usize) -> List {
         List {
             items: (0..size).map(|index| index as u64).collect(),

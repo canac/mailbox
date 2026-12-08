@@ -36,13 +36,13 @@ pub struct Database<B: Backend + Sized> {
 }
 
 impl<B: Backend + Sized> Database<B> {
-    // Create a new Database that uses the provided backend
+    /// Create a new Database that uses the provided backend
     #[must_use]
     pub fn new(backend: B) -> Self {
         Self { backend }
     }
 
-    // Add multiple new messages, returning the new messages
+    /// Add multiple new messages, returning the new messages
     pub async fn add_messages(&self, mut messages: Vec<NewMessage>) -> Result<Vec<Message>> {
         for message in &mut messages {
             message.content = sanitize(&message.content);
@@ -52,24 +52,24 @@ impl<B: Backend + Sized> Database<B> {
         self.backend.add_messages(messages).await
     }
 
-    // Load all messages that match the filter
+    /// Load all messages that match the filter
     pub async fn load_messages(&self, filter: Filter) -> Result<Vec<Message>> {
         self.backend.load_messages(filter).await
     }
 
-    // Move messages that match the filter from their old state into new_state, returning the
-    // modified messages
+    /// Move messages that match the filter from their old state into `new_state`, returning the
+    /// modified messages
     pub async fn change_state(&self, filter: Filter, new_state: State) -> Result<Vec<Message>> {
         self.backend.change_state(filter, new_state).await
     }
 
-    // Delete messages that match the filter, returning the deleted messages
+    /// Delete messages that match the filter, returning the deleted messages
     pub async fn delete_messages(&self, filter: Filter) -> Result<Vec<Message>> {
         self.backend.delete_messages(filter).await
     }
 
-    // Given all messages that match the filter, determine the names and sizes of all mailboxes
-    // used by those messages
+    /// Given all messages that match the filter, determine the names and sizes of all mailboxes
+    /// used by those messages
     pub async fn load_mailboxes(&self, filter: Filter) -> Result<Vec<MailboxInfo>> {
         self.backend.load_mailboxes(filter).await
     }

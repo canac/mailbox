@@ -13,23 +13,23 @@ enum Word {
 }
 
 struct Mailbox<'messages> {
-    // The name of the mailbox
+    /// The name of the mailbox
     name: &'messages database::Mailbox,
 
-    // The messages in the mailbox, sorted in the order they will be displayed
-    // Will never be empty
+    /// The messages in the mailbox, sorted in the order they will be displayed
+    /// Will never be empty
     messages: Vec<&'messages Message>,
 
-    // The timestamp of the mailbox's most recent message
+    /// The timestamp of the mailbox's most recent message
     most_recent_timestamp: i64,
 
-    // The number lines that this mailbox is allocated to display its contents
+    /// The number lines that this mailbox is allocated to display its contents
     allocated_lines: usize,
 }
 
 impl<'messages> Mailbox<'messages> {
-    // Create a new mailbox containing the provided messages
-    // Will panic if messages is an empty vector
+    /// Create a new mailbox containing the provided messages
+    /// Will panic if messages is an empty vector
     fn new(name: &'messages database::Mailbox, messages: Vec<&'messages Message>) -> Self {
         let mut messages = messages;
 
@@ -59,10 +59,10 @@ pub struct MessageFormatter {
     max_lines: Option<usize>,
 }
 
-// MessageFormatter is responsible for formatting individual messages as well
-// as lists of messages. The output can be colorized or not, the timestamp
-// format can be adjusted, and the maximum number of lines to output can also
-// be configured.
+/// `MessageFormatter` is responsible for formatting individual messages as well
+/// as lists of messages. The output can be colorized or not, the timestamp
+/// format can be adjusted, and the maximum number of lines to output can also
+/// be configured.
 impl MessageFormatter {
     pub fn new() -> Self {
         Self {
@@ -73,12 +73,12 @@ impl MessageFormatter {
         }
     }
 
-    // Configure whether the output is colored
+    /// Configure whether the output is colored
     pub fn with_color(self, color: bool) -> Self {
         Self { color, ..self }
     }
 
-    // Configure the output timestamp format
+    /// Configure the output timestamp format
     pub fn with_timestamp_format(self, timestamp_format: TimestampFormat) -> Self {
         Self {
             timestamp_format,
@@ -86,7 +86,7 @@ impl MessageFormatter {
         }
     }
 
-    // Configure the maximum number of output columns, None is no limit
+    /// Configure the maximum number of output columns, None is no limit
     pub fn with_max_columns(self, max_columns: Option<usize>) -> Self {
         Self {
             max_columns,
@@ -94,12 +94,12 @@ impl MessageFormatter {
         }
     }
 
-    // Configure the maximum number of output lines, None is no limit
+    /// Configure the maximum number of output lines, None is no limit
     pub fn with_max_lines(self, max_lines: Option<usize>) -> Self {
         Self { max_lines, ..self }
     }
 
-    // Format a single message into a string. There will not be a newline at the end.
+    /// Format a single message into a string. There will not be a newline at the end.
     pub fn format_message(&self, message: &Message, appendix: Option<String>) -> Result<String> {
         use colored::Colorize;
 
@@ -174,7 +174,7 @@ impl MessageFormatter {
         Ok(line.to_string())
     }
 
-    // Format multiple messages into a string. There will be a newline at the end.
+    /// Format multiple messages into a string. There will be a newline at the end.
     pub fn format_messages(&self, messages: &[Message]) -> Result<String> {
         // Group the messages by mailbox
         let mut mailboxes: HashMap<&database::Mailbox, Vec<&Message>> = HashMap::new();
@@ -276,7 +276,7 @@ impl MessageFormatter {
             + &hidden_mailboxes_message.unwrap_or_default())
     }
 
-    // Pluralize a word if count is not 1
+    /// Pluralize a word if count is not 1
     fn pluralize_word(word: Word, count: usize) -> &'static str {
         match (word, count) {
             (Word::Mailbox, 1) => "mailbox",
@@ -286,7 +286,7 @@ impl MessageFormatter {
         }
     }
 
-    // Create a human-readable single-line summary of the mailboxes that were hidden
+    /// Create a human-readable single-line summary of the mailboxes that were hidden
     fn summarize_hidden_mailboxes(hidden_mailboxes: &[&Mailbox]) -> String {
         match hidden_mailboxes.len() {
             0 => String::new(),
@@ -316,7 +316,7 @@ mod tests {
 
     use chrono::DateTime;
 
-    // Helper for creating a new message
+    /// Helper for creating a new message
     fn make_message(mailbox: &str, content: &str, timestamp_offset: i64) -> Message {
         Message {
             id: 1,
@@ -329,7 +329,7 @@ mod tests {
         }
     }
 
-    // Create a generic message formatter
+    /// Create a generic message formatter
     fn make_formatter() -> MessageFormatter {
         MessageFormatter::new()
             .with_color(false)

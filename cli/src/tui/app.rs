@@ -21,14 +21,14 @@ pub enum Pane {
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Mailbox {
-    // The name of the mailbox
+    /// The name of the mailbox
     #[allow(clippy::struct_field_names)]
     pub mailbox: database::Mailbox,
 
-    // Root mailbox = 0, child mailbox = 1, grandchild mailbox = 2
+    /// Root mailbox = 0, child mailbox = 1, grandchild mailbox = 2
     pub depth: usize,
 
-    // The number of messages in the mailbox and its children
+    /// The number of messages in the mailbox and its children
     pub message_count: usize,
 }
 
@@ -104,12 +104,12 @@ impl App {
         Ok(app)
     }
 
-    // Change the active pane
+    /// Change the active pane
     pub fn activate_pane(&mut self, pane: Pane) {
         self.active_pane = pane;
     }
 
-    // Toggle whether a message state is active
+    /// Toggle whether a message state is active
     pub fn toggle_active_state(&mut self, state: State) -> Result<()> {
         if self.active_states.contains(&state) {
             self.active_states.remove(&state);
@@ -121,7 +121,7 @@ impl App {
         Ok(())
     }
 
-    // Generate the mailboxes list
+    /// Generate the mailboxes list
     pub(crate) fn build_mailbox_list(mailbox_sizes: Vec<MailboxInfo>) -> Vec<Mailbox> {
         let mut mailboxes = HashMap::<database::Mailbox, Mailbox>::new();
         for MailboxInfo {
@@ -146,7 +146,7 @@ impl App {
         mailboxes
     }
 
-    // Move the mailbox cursor to the mailbox
+    /// Move the mailbox cursor to the mailbox
     pub fn select_mailbox(&mut self, index: usize) -> Result<()> {
         self.mailboxes.set_cursor(Some(index));
         self.update_messages()?;
@@ -154,7 +154,7 @@ impl App {
         Ok(())
     }
 
-    // Update the messages list based on the mailbox and other filters
+    /// Update the messages list based on the mailbox and other filters
     pub fn filter_messages(&mut self) {
         let filter = self.get_display_filter();
         self.messages.replace_items(
@@ -167,27 +167,27 @@ impl App {
         );
     }
 
-    // Update the mailboxes list
+    /// Update the mailboxes list
     pub fn update_mailboxes(&self) -> Result<()> {
         self.worker_tx
             .send(Request::LoadMailboxes(self.get_mailbox_filter()))?;
         Ok(())
     }
 
-    // Get the filter for mailbox counts, which ignore the message search
+    /// Get the filter for mailbox counts, which ignore the message search
     fn get_mailbox_filter(&self) -> Filter {
         Filter::new().with_states(self.get_active_states())
     }
 
-    // Update the messages list based on the mailbox and other filters
+    /// Update the messages list based on the mailbox and other filters
     pub fn update_messages(&self) -> Result<()> {
         let filter = self.get_display_filter();
         self.worker_tx.send(Request::LoadMessages(filter))?;
         Ok(())
     }
 
-    // Handle any pending worker responses without blocking
-    // Return true if any responses were processed
+    /// Handle any pending worker responses without blocking
+    /// Return true if any responses were processed
     pub fn handle_worker_responses(&mut self) -> Result<bool> {
         let mut received = false;
         loop {
@@ -245,12 +245,12 @@ impl App {
         }
     }
 
-    // Return a vector of the active states
+    /// Return a vector of the active states
     fn get_active_states(&self) -> Vec<State> {
         self.active_states.iter().copied().collect()
     }
 
-    // Get the filter representing which messages should be displayed
+    /// Get the filter representing which messages should be displayed
     pub fn get_display_filter(&self) -> Filter {
         Filter::new()
             .with_mailbox_option(
@@ -262,7 +262,7 @@ impl App {
             .with_search_option(self.message_search.clone())
     }
 
-    // // Get the filter representing which messages are selected and should be acted upon
+    /// // Get the filter representing which messages are selected and should be acted upon
     fn get_action_filter(&self) -> Filter {
         let selected_items = self
             .messages
@@ -282,13 +282,13 @@ impl App {
         Filter::new().with_ids(active_ids)
     }
 
-    // Change the state of all selected messages
+    /// Change the state of all selected messages
     pub fn set_selected_message_states(&mut self, new_state: State) -> Result<()> {
         let action_filter = self.get_action_filter();
         self.set_message_states(action_filter, new_state, false)
     }
 
-    // Change the state of all messages in a mailbox with an active state, ignoring the message search
+    /// Change the state of all messages in a mailbox with an active state, ignoring the message search
     pub fn set_mailbox_message_state(
         &mut self,
         mailbox: database::Mailbox,
@@ -303,7 +303,7 @@ impl App {
         self.set_message_states(action_filter, new_state, force_refresh)
     }
 
-    // Delete all selected messages
+    /// Delete all selected messages
     pub fn delete_selected_messages(&mut self) -> Result<()> {
         let filter = self.get_action_filter();
 
@@ -331,7 +331,7 @@ impl App {
         Ok(())
     }
 
-    // Change the state of all messages matching the filter
+    /// Change the state of all messages matching the filter
     fn set_message_states(
         &mut self,
         action_filter: Filter,
@@ -375,7 +375,7 @@ impl App {
         Ok(())
     }
 
-    // Update the mailbox list to reflect the removal of the messages from the message list
+    /// Update the mailbox list to reflect the removal of the messages from the message list
     fn remove_messages_from_mailboxes(&mut self, messages: Vec<Message>) {
         // First determine which mailboxes are losing messages and how many
         let mut count_decreases = HashMap::<database::Mailbox, usize>::new();

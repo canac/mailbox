@@ -5,17 +5,17 @@ use tui_input::Input;
 #[derive(Default)]
 pub struct MailboxPicker {
     pub input: Input,
-    // Stored by name so it survives mailbox list refreshes
+    /// Stored by name so it survives mailbox list refreshes
     cursor: Option<database::Mailbox>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct PickerRow {
-    // Index into the mailbox list
+    /// Index into the mailbox list
     pub index: usize,
-    // False for dimmed parents shown only as context
+    /// False for dimmed parents shown only as context
     pub pickable: bool,
-    // Byte range within the leaf name
+    /// Byte range within the leaf name
     pub highlight: Option<Range<usize>>,
 }
 
@@ -116,7 +116,7 @@ impl MailboxPicker {
     }
 }
 
-// ASCII folding keeps byte offsets identical to the original path
+/// ASCII folding keeps byte offsets identical to the original path
 fn find_match(path: &str, query: &str) -> Option<Range<usize>> {
     let start = path.to_ascii_lowercase().find(query)?;
     Some(start..start + query.len())

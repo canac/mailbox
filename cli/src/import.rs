@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use csv::ReaderBuilder;
 use database::{Backend, Database, Message, NewMessage};
 
-// Import messages from stdin lines
+/// Import messages from stdin lines
 pub fn read_messages_stdin<Stdin>(stdin: Stdin, format: ImportMessageFormat) -> Vec<NewMessage>
 where
     Stdin: std::io::BufRead,
@@ -55,7 +55,7 @@ where
     .collect()
 }
 
-// Add multiple messages to the database
+/// Add multiple messages to the database
 pub async fn import_messages<B: Backend>(
     db: &Database<B>,
     config: Option<&Config>,

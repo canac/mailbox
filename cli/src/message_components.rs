@@ -3,9 +3,9 @@ use database::State;
 use std::cmp::max;
 use unicode_width::UnicodeWidthStr;
 
-// Represents the individual components of a message that will be displayed to
-// the user. This struct exists to allow message components to be independently
-// truncated when the message gets too long.
+/// Represents the individual components of a message that will be displayed to
+/// the user. This struct exists to allow message components to be independently
+/// truncated when the message gets too long.
 pub struct MessageComponents {
     pub state: State,
     pub content: String,
@@ -15,9 +15,9 @@ pub struct MessageComponents {
 }
 
 impl MessageComponents {
-    // Attempt to truncate the combined length of the message components down
-    // to max_length. If this isn't possible, the message components will be
-    // truncated as much as possible.
+    /// Attempt to truncate the combined length of the message components down
+    /// to `max_length`. If this isn't possible, the message components will be
+    /// truncated as much as possible.
     pub fn truncate(self, max_length: usize) -> Self {
         let total_length =
             8 + self.content.width() + self.mailbox.width() + self.time.len() + self.appendix.len();

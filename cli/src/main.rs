@@ -29,13 +29,13 @@ use std::fs::create_dir_all;
 use std::io::{IsTerminal, stdin, stdout};
 use std::path::PathBuf;
 
-// Return the directories where this project stores its data
+/// Return the directories where this project stores its data
 fn get_project_dirs() -> Result<ProjectDirs> {
     directories::ProjectDirs::from("com", "canac", "mailbox")
         .context("Couldn't determine application directory")
 }
 
-// Return the path of the configuration file, creating its parent directories if necessary
+/// Return the path of the configuration file, creating its parent directories if necessary
 fn get_config_path() -> Result<PathBuf> {
     let project_dirs = get_project_dirs()?;
     let config_dir = project_dirs.config_dir();
@@ -43,12 +43,12 @@ fn get_config_path() -> Result<PathBuf> {
     Ok(config_dir.join("config.toml"))
 }
 
-// Load the configuration file
+/// Load the configuration file
 fn load_config() -> Result<Option<Config>> {
     Config::load(&get_config_path()?)
 }
 
-// Open the configuration file in $EDITOR
+/// Open the configuration file in $EDITOR
 fn edit_config() -> Result<()> {
     match std::env::var_os("EDITOR") {
         Some(editor) => {
@@ -62,7 +62,7 @@ fn edit_config() -> Result<()> {
     }
 }
 
-// Create the message formatter
+/// Create the message formatter
 fn create_formatter(cli: &Cli) -> MessageFormatter {
     const DEFAULT_WIDTH: usize = 80;
     const DEFAULT_HEIGHT: usize = 8;
@@ -102,7 +102,7 @@ fn create_formatter(cli: &Cli) -> MessageFormatter {
         .with_max_lines(size.map(|(_, height)| height))
 }
 
-// Convert a ViewMessageState into the list of states that it represents
+/// Convert a `ViewMessageState` into the list of states that it represents
 fn states_from_view_message_state(state: ViewMessageState) -> Vec<State> {
     match state {
         ViewMessageState::Unread => vec![State::Unread],

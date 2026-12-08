@@ -32,7 +32,7 @@ where
 }
 
 impl<Item: Depth + Keyed> TreeList<Item> {
-    // Create a new list with no items
+    /// Create a new list with no items
     pub fn new() -> Self {
         Self {
             state: ListState::default(),
@@ -40,12 +40,12 @@ impl<Item: Depth + Keyed> TreeList<Item> {
         }
     }
 
-    // Return a reference to the list state
+    /// Return a reference to the list state
     pub fn get_list_state(&mut self) -> &mut ListState {
         &mut self.state
     }
 
-    // Move the cursor to the next sibling or ancestor in the tree, skipping over descendants
+    /// Move the cursor to the next sibling or ancestor in the tree, skipping over descendants
     pub fn next_sibling(&mut self) {
         match self.get_cursor_item().map(Depth::get_depth) {
             None => self.next(),
@@ -64,7 +64,7 @@ impl<Item: Depth + Keyed> TreeList<Item> {
         }
     }
 
-    // Move the cursor to the previous sibling or ancestor in the tree, skipping over descendants
+    /// Move the cursor to the previous sibling or ancestor in the tree, skipping over descendants
     pub fn previous_sibling(&mut self) {
         match self.get_cursor_item().map(Depth::get_depth) {
             None => self.previous(),
@@ -83,7 +83,7 @@ impl<Item: Depth + Keyed> TreeList<Item> {
         }
     }
 
-    // Move the cursor to the parent in the tree
+    /// Move the cursor to the parent in the tree
     pub fn parent(&mut self) {
         match self.get_cursor_item().map(Depth::get_depth) {
             None => {}

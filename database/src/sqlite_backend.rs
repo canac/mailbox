@@ -19,7 +19,7 @@ pub struct SqliteBackend {
 }
 
 impl SqliteBackend {
-    // Create a new SqliteBackend instance
+    /// Create a new `SqliteBackend` instance
     pub async fn new(db_path: PathBuf) -> Result<Self> {
         if let Some(directory) = db_path.parent() {
             create_dir_all(directory)
@@ -38,7 +38,7 @@ impl SqliteBackend {
         Ok(backend)
     }
 
-    // Create a new SqliteBackend instance for testing that is backed by a uniquely temporary file
+    /// Create a new `SqliteBackend` instance for testing that is backed by a uniquely temporary file
     #[cfg(any(test, feature = "test-utils"))]
     pub async fn new_test() -> Result<Self> {
         use std::env::temp_dir;
@@ -81,7 +81,7 @@ impl SqliteBackend {
         Ok(backend)
     }
 
-    // Initialize the database and create the necessary tables
+    /// Initialize the database and create the necessary tables
     pub async fn init(&self) -> Result<()> {
         let sql = Table::create()
             .table(MessageIden::Table)
@@ -269,7 +269,7 @@ mod tests {
 
     use super::*;
 
-    // Helper for creating a NewMessage from its parts
+    /// Helper for creating a `NewMessage` from its parts
     fn make_message(
         mailbox: &str,
         content: &str,
@@ -282,7 +282,7 @@ mod tests {
         })
     }
 
-    // Create an Sqlite backend containing several existing messages
+    /// Create an Sqlite backend containing several existing messages
     async fn get_populated_backend() -> Result<SqliteBackend> {
         let backend = SqliteBackend::new_test().await?;
         backend
