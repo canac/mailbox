@@ -57,17 +57,30 @@ pub struct SearchEdit {
     pub previous: Option<String>,
 }
 
+/// What is focused and receives key presses
+pub enum Focus {
+    Panes,
+    Help,
+    Preview { scroll: u16 },
+    Picker(MailboxPicker),
+    Search(SearchEdit),
+}
+
+impl Focus {
+    /// Whether an input is focused
+    pub fn is_input(&self) -> bool {
+        matches!(self, Self::Picker(_) | Self::Search(_))
+    }
+}
+
 pub struct App {
     pub(crate) mailboxes: TreeList<Mailbox>,
     pub(crate) messages: MultiselectList<Message>,
     pub(crate) active_pane: Pane,
     pub(crate) active_states: HashSet<State>,
     pub(crate) message_search: Option<String>,
-    pub(crate) mailbox_picker: Option<MailboxPicker>,
-    pub(crate) search_input: Option<SearchEdit>,
+    pub(crate) focus: Focus,
     pub(crate) pending_requests: Arc<AtomicUsize>,
-    pub(crate) show_help: bool,
-    pub(crate) preview_scroll: Option<u16>,
     worker_tx: Sender,
     worker_rx: Receiver,
 }
@@ -88,10 +101,7 @@ impl App {
             messages: MultiselectList::new(),
             active_states: initial_states.into_iter().collect(),
             message_search: initial_search,
-            mailbox_picker: None,
-            search_input: None,
-            show_help: false,
-            preview_scroll: None,
+            focus: Focus::Panes,
             worker_tx,
             worker_rx,
             pending_requests,
