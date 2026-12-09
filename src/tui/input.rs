@@ -10,7 +10,7 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use linkify::{LinkFinder, LinkKind};
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Margin, Position, Rect};
 use tui_input::backend::crossterm::EventHandler;
 use tui_input::{Input, InputRequest};
 
@@ -48,10 +48,22 @@ pub fn handle_mouse(app: &mut App, event: MouseEvent, area: Rect) -> Result<()> 
         }
         let position = Position::new(event.column, event.row);
         let layout = layout(area);
+        // List offsets are where the last render scrolled to, which is what the user sees
         if layout.mailboxes.contains(position) {
             app.activate_pane(Pane::Mailboxes);
+            let offset = app.mailboxes.get_list_state().offset();
+            let len = app.mailboxes.get_items().len();
+            if let Some(index) = row_at(layout.mailboxes, position, offset, len) {
+                app.mailboxes.set_cursor(Some(index));
+                app.reload_messages()?;
+            }
         } else if layout.messages.contains(position) {
             app.activate_pane(Pane::Messages);
+            let offset = app.messages.get_list_state().offset();
+            let len = app.messages.get_items().len();
+            if let Some(index) = row_at(layout.messages, position, offset, len) {
+                app.messages.set_cursor(Some(index));
+            }
         }
         return Ok(());
     }
@@ -74,6 +86,16 @@ pub fn handle_mouse(app: &mut App, event: MouseEvent, area: Rect) -> Result<()> 
         Focus::Panes | Focus::Help | Focus::Search(_) => handle_pane_key(app, &input_event)?,
     }
     Ok(())
+}
+
+/// Return the index of the list row drawn at the position in a bordered list
+fn row_at(area: Rect, position: Position, offset: usize, len: usize) -> Option<usize> {
+    let inner = area.inner(Margin::new(1, 1));
+    if !inner.contains(position) {
+        return None;
+    }
+    let index = offset + usize::from(position.y - inner.y);
+    (index < len).then_some(index)
 }
 
 /// Pass a key to a text input and return whether its value changed
@@ -102,7 +124,7 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         KeyCode::Esc if matches!(app.focus, Focus::Help) => app.focus = Focus::Panes,
         KeyCode::Char('1') => app.activate_pane(Pane::Mailboxes),
         KeyCode::Char('2') => app.activate_pane(Pane::Messages),
-        KeyCode::Right | KeyCode::Left => {
+        KeyCode::Tab | KeyCode::BackTab => {
             app.activate_pane(if matches!(app.active_pane, Pane::Mailboxes) {
                 Pane::Messages
             } else {
@@ -331,4 +353,77 @@ fn open_message(message: &Message) -> bool {
     // Silently ignore errors if the URL couldn't be opened
     let _ = webbrowser::open(link.as_str());
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::{Database, NewMessage};
+
+    fn click(column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    fn make_app() -> Result<App> {
+        let db = Database::open_in_memory()?;
+        db.add_messages(
+            ["a", "a/b", "c"]
+                .into_iter()
+                .map(|mailbox| {
+                    Ok(NewMessage {
+                        mailbox: mailbox.try_into()?,
+                        content: "content".to_owned(),
+                        state: None,
+                    })
+                })
+                .collect::<Result<_>>()?,
+        )?;
+        App::new(db, None, vec![State::Unread], None)
+    }
+
+    #[test]
+    fn test_click_mailbox_opens_it() -> Result<()> {
+        let mut app = make_app()?;
+        let area = Rect::new(0, 0, 80, 24);
+        // Row 0 is the border, so row 2 is the second mailbox
+        handle_mouse(&mut app, click(2, 2), area)?;
+        assert_eq!(app.mailboxes.get_cursor(), Some(1));
+        assert_eq!(app.active_pane, Pane::Mailboxes);
+        assert_eq!(app.messages.get_items().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn test_click_below_mailboxes_focuses_pane() -> Result<()> {
+        let mut app = make_app()?;
+        handle_mouse(&mut app, click(2, 10), Rect::new(0, 0, 80, 24))?;
+        assert_eq!(app.mailboxes.get_cursor(), None);
+        assert_eq!(app.active_pane, Pane::Mailboxes);
+        Ok(())
+    }
+
+    #[test]
+    fn test_click_message_moves_cursor() -> Result<()> {
+        let mut app = make_app()?;
+        app.activate_pane(Pane::Mailboxes);
+        handle_mouse(&mut app, click(30, 3), Rect::new(0, 0, 80, 24))?;
+        assert_eq!(app.messages.get_cursor(), Some(2));
+        assert_eq!(app.active_pane, Pane::Messages);
+        Ok(())
+    }
+
+    #[test]
+    fn test_tab_toggles_pane() -> Result<()> {
+        let mut app = make_app()?;
+        handle_key(&mut app, KeyEvent::from(KeyCode::Tab))?;
+        assert_eq!(app.active_pane, Pane::Mailboxes);
+        handle_key(&mut app, KeyEvent::from(KeyCode::Tab))?;
+        assert_eq!(app.active_pane, Pane::Messages);
+        Ok(())
+    }
 }

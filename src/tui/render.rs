@@ -406,7 +406,7 @@ fn render_help(frame: &mut Frame) {
             ("q", "Quit"),
             ("1", "Mailboxes pane"),
             ("2", "Messages pane"),
-            ("Left/Right", "Toggle pane"),
+            ("Tab", "Toggle pane"),
             ("R", "Refresh"),
             ("Ctrl+u", "Toggle unread"),
             ("Ctrl+r", "Toggle read"),
