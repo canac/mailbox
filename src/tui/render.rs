@@ -201,20 +201,24 @@ fn render_mailbox_picker(
     let position = selected
         .and_then(|index| pickable.clone().position(|row| row.index == index))
         .map_or_default(|position| format!("{}/", position + 1));
+    let query = picker.query();
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border_style)
+        .title(format!("{TITLE_PREFIX}{query} ({position}{match_count})"));
+    let inner = block.inner(area);
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(border_style)
-                .title(format!(
-                    "{TITLE_PREFIX}{} ({position}{match_count})",
-                    picker.query()
-                )),
-        )
+        .block(block)
         .highlight_style(HIGHLIGHT_STYLE);
     let mut state = ListState::default()
         .with_selected(selected.and_then(|index| rows.iter().position(|row| row.index == index)));
     frame.render_stateful_widget(list, area, &mut state);
+    if rows.is_empty() && !query.is_empty() {
+        frame.render_widget(
+            Line::styled(format!("No mailboxes match \"{query}\""), DIM_STYLE),
+            inner,
+        );
+    }
     set_title_cursor(frame, area, TITLE_PREFIX, &picker.input);
 }
 
