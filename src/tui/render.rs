@@ -243,14 +243,22 @@ fn render_messages(frame: &mut Frame, app: &mut App, area: Rect) {
     const HIGHLIGHT_STYLE: Style = Style::new()
         .bg(HIGHLIGHT_COLOR)
         .add_modifier(Modifier::BOLD);
+    const CURSOR_BULLET_STYLE: Style = Style::new().add_modifier(Modifier::BOLD);
     const NO_MATCH_STYLE: Style = Style::new().fg(Color::DarkGray);
     const SEARCH_PREFIX: &str = "Messages /";
+    let cursor = app.messages.get_cursor();
     let messages = app
         .messages
         .iter_items_with_selected()
-        .map(|(message, selected)| {
+        .enumerate()
+        .map(|(index, (message, selected))| {
             let active_marker = if selected {
-                Span::styled("• ", BULLET_STYLE)
+                let style = if cursor == Some(index) {
+                    CURSOR_BULLET_STYLE
+                } else {
+                    BULLET_STYLE
+                };
+                Span::styled("• ", style)
             } else {
                 Span::raw("  ")
             };
