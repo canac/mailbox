@@ -124,7 +124,7 @@ fn handle_global_key(app: &mut App, event: &InputEvent) -> Result<bool> {
         KeyCode::Esc if matches!(app.focus, Focus::Help) => app.focus = Focus::Panes,
         KeyCode::Char('1') => app.activate_pane(Pane::Mailboxes),
         KeyCode::Char('2') => app.activate_pane(Pane::Messages),
-        KeyCode::Tab | KeyCode::BackTab => {
+        KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
             app.activate_pane(if matches!(app.active_pane, Pane::Mailboxes) {
                 Pane::Messages
             } else {
