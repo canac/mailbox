@@ -1,6 +1,6 @@
 [package]
 name = "mailbox"
-version = "0.9.0"
+version = "0.9.1"
 authors = ["Caleb Cox"]
 edition = "2024"
 description = "CLI tool for mailbox messages"
